@@ -26,6 +26,7 @@ internal sealed class DiagnosticsWorkspace(
     private int _directoryCount;
 
     public string HeadSha => lease.Revision.HeadSha;
+    public ICheckoutLease Lease => lease;
 
     public MergeRequestKey MergeRequest => lease.MergeRequest;
 

@@ -74,6 +74,8 @@ error, and a list in the file replaces the default list. Restart the reviewer af
 | `webhook.port`, `webhook.path` | Local listener on 127.0.0.1 and the public path. |
 | `executables.<tool>` | Absolute path of `git`, `agy`, `claude`, `codex`, `ngrok`, `docker` or `pwsh` when it is not found. |
 | `limits`, `retention`, `build` | Concurrency, time limits, how long records are kept, and the build container. |
+| `build.cpus`, `build.memoryMegabytes` | Each build defaults to 6 CPUs and 4096 MiB, capped by Docker's available resources. |
+| `build.compareBaseline` | Compare compiler messages with the base commit when the head has diagnostics. Enabled by default. |
 | `models` | Agents, model IDs, efforts and roles. |
 | `projectDefaults`, `projects[]` | Allowed user IDs, minimum role (40 is Maintainer) and CI policy. |
 | `projects[].routeKey` | Extra path segment for this project's webhook: `/webhooks/gitlab/<routeKey>`. |
@@ -281,6 +283,20 @@ build is skipped and the summary says so.
    because a restore can run code from the repository: `dotnet restore <solution>`. Repeat it when package versions
    change. The Windows SDK bundles `Microsoft.WindowsDesktop.App.Ref`, so a host restore usually leaves it out of
    the cache. Without the matching pack, the container skips .NET 10 WPF and Windows Forms builds.
+
+The reviewer checks the active Docker context and pins the local SDK image ID for both commits. The SDK image needs
+`tar` to unpack the source in memory. The reviewer checks the archive against the pinned tree and falls back to a
+plain file export for links or mismatched entries. Each target runs one MSBuild process for restore and compilation.
+The log shows queue time, Docker checks, source preparation and transfer, SDK setup, restore and compilation, and shutdown.
+
+The head always gets a fresh build. Reviews can reuse a complete, successful base build for the same project, commit,
+targets, SDK image, reviewer build, settings and NuGet package inventory. SQLite stores counts of diagnostic fingerprints.
+Entries expire after `retention.evidenceDays` (14 days by default). Install or remove whole NuGet package versions
+when refreshing the cache. The inventory checks version directories and their timestamps and assumes installed files
+are immutable.
+
+The source and build outputs share a temporary filesystem capped at half the memory limit. If a large solution runs
+out of memory or temporary space, set `build.memoryMegabytes` to `6144` and restart the reviewer.
 
 ## Move from an older reviewer
 

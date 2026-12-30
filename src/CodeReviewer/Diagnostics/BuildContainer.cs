@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using CodeReviewer.Checkout;
 using CodeReviewer.Processes;
 
 namespace CodeReviewer.Diagnostics;
@@ -7,7 +9,11 @@ namespace CodeReviewer.Diagnostics;
 /// Builds one exported commit in a throwaway container without a network, credentials, host environment or write access
 /// to the host. The embedded script copies the source to memory, restores from the read-only package cache and compiles.
 /// </summary>
-internal sealed class BuildContainer(DockerEngine docker, ReviewerSettings settings, ILogger<BuildContainer> logger)
+internal sealed class BuildContainer(
+    DockerEngine docker,
+    SourceArchive archive,
+    ReviewerSettings settings,
+    ILogger<BuildContainer> logger)
 {
     /// <summary>Where the script puts the writable copy of the source.</summary>
     public const string SourceCopy = "/work/source";
@@ -22,9 +28,7 @@ internal sealed class BuildContainer(DockerEngine docker, ReviewerSettings setti
     private const int ProcessLimit = 4096;
     private const int MinimumMemoryMegabytes = 1024;
 
-    private const int RestoreFailed = 11;
-    private const int CompilationFailed = 12;
-    private const int RestoreAndCompilationFailed = 13;
+    private const int BuildFailed = 12;
     private const int SourceCopyFailed = 20;
     private const int SdkUnusable = 21;
     private const int DockerFailed = 125;
@@ -50,67 +54,80 @@ internal sealed class BuildContainer(DockerEngine docker, ReviewerSettings setti
         DockerStatus host,
         CancellationToken cancellationToken)
     {
-        RepositoryFiles files = new(await workspace.ListFilesAsync(sha, cancellationToken));
-        string source = await workspace.ExportAsync(sha, cancellationToken);
-        string input = await WriteInputAsync(workspace, targets, cancellationToken);
+        Stopwatch timer = Stopwatch.StartNew();
+        IReadOnlyList<string> files = await workspace.ListFilesAsync(sha, cancellationToken);
+        string input = workspace.CreateDirectory("input");
+        bool archived = await archive.TryWriteAsync(workspace.Lease, sha, files, input, cancellationToken);
+        string? source = archived ? null : await workspace.ExportAsync(sha, cancellationToken);
+        await WriteInputAsync(input, targets, cancellationToken);
 
         logger.LogInformation(
-            "Building {TargetCount} targets of {MergeRequest} at {Commit} in a container.",
+            "Building {TargetCount} targets of {MergeRequest} at {Commit}. Prepared {Format} input in {ExportMs} ms.",
             targets.Count,
             workspace.MergeRequest,
-            sha);
+            sha,
+            archived ? "tar" : "directory",
+            timer.ElapsedMilliseconds);
         BuildOutputParser output = new();
         ProcessResult result = await RunContainerAsync(source, input, host, output, cancellationToken);
         logger.LogInformation(
-            "The build of {MergeRequest} at {Commit} ended with code {ExitCode} after {Duration:hh\\:mm\\:ss}.",
+            "The build of {MergeRequest} at {Commit} ended with code {ExitCode} after {TotalMs} ms. "
+            + "Container startup {StartupMs} ms, source transfer {SourceMs} ms, SDK setup {SdkMs} ms, "
+            + "restore and compile {BuildMs} ms, shutdown {ShutdownMs} ms.",
             workspace.MergeRequest,
             sha,
             result.ExitCode,
-            result.Duration);
-        return Interpret(result, output, files);
+            timer.ElapsedMilliseconds,
+            output.StartedMs,
+            output.SourceReadyMs - output.StartedMs,
+            output.BuildingMs - output.SourceReadyMs,
+            output.FinishedMs - output.BuildingMs,
+            output.ShutdownMs);
+        return Interpret(result, output, new RepositoryFiles(files));
     }
 
-    private static async Task<string> WriteInputAsync(
-        DiagnosticsWorkspace workspace,
+    private static async Task WriteInputAsync(
+        string input,
         IReadOnlyList<string> targets,
         CancellationToken cancellationToken)
     {
-        string input = workspace.CreateDirectory("input");
         await EmbeddedScript.WriteAsync("build.sh", Path.Combine(input, "build.sh"), cancellationToken);
         await EmbeddedScript.WriteAsync("offline-nuget.config", Path.Combine(input, "NuGet.config"), cancellationToken);
 
         // Target names come from the merge request, so they go through a file and never through a command line.
         string lines = string.Concat(targets.Select(target => target + "\n"));
         await File.WriteAllTextAsync(Path.Combine(input, "targets.txt"), lines, cancellationToken);
-        return input;
     }
 
     private async Task<ProcessResult> RunContainerAsync(
-        string source,
+        string? source,
         string input,
         DockerStatus host,
         BuildOutputParser output,
         CancellationToken cancellationToken)
     {
         string name = $"code-reviewer-build-{Guid.NewGuid():N}";
-        bool finished = false;
+        ProcessResult? result = null;
         try
         {
-            ProcessResult result = await docker.RunAsync(
+            result = await docker.RunAsync(
                 CreateArguments(name, source, input, host),
                 TimeSpan.FromMinutes(settings.Limits.BuildTimeoutMinutes),
                 cancellationToken,
                 output.ReadLine);
-            finished = !result.TimedOut;
             return result;
         }
         finally
         {
-            await docker.RemoveContainerAsync(name, mayStillAppear: !finished);
+            // --rm handles normal exits. A disconnected or interrupted CLI can leave the container running.
+            if (result is not { TimedOut: false, ExitCode: 0 or BuildFailed or SourceCopyFailed or SdkUnusable })
+            {
+                await docker.RemoveContainerAsync(name, mayStillAppear: result is null || result.TimedOut);
+            }
         }
     }
 
-    private List<string> CreateArguments(string name, string source, string input, DockerStatus host)
+    private List<string> CreateArguments(string name, string? source, string input, DockerStatus host)
     {
         BuildSettings build = settings.Build;
         double cpus = Math.Clamp(build.Cpus, 0.5, Math.Max(1, host.Cpus));
@@ -141,16 +158,20 @@ internal sealed class BuildContainer(DockerEngine docker, ReviewerSettings setti
             // Temporary file systems count towards the memory limit, so their sizes leave room for the compiler.
             $"--tmpfs=/tmp:rw,exec,nosuid,nodev,mode=1777,size={memory / 8}m",
             $"--tmpfs=/work:rw,exec,nosuid,nodev,mode=1777,size={memory / 2}m",
-            $"--mount={CreateReadOnlyMount(source, SourceMount)}",
             $"--mount={CreateReadOnlyMount(input, InputMount)}",
             $"--mount={CreateReadOnlyMount(ResolvePackageCache(build), PackageCacheMount)}"
         ];
+        if (source is not null)
+        {
+            arguments.Add($"--mount={CreateReadOnlyMount(source, SourceMount)}");
+        }
+
         arguments.AddRange(ProxyVariables.Select(variable => $"--env={variable}="));
         arguments.AddRange(
         [
             "--workdir=/work",
             "--entrypoint=/bin/sh",
-            build.DotNetImage,
+            host.ImageId,
             $"{InputMount}/build.sh",
             Math.Ceiling(cpus).ToString("0", CultureInfo.InvariantCulture)
         ]);
@@ -204,11 +225,12 @@ internal sealed class BuildContainer(DockerEngine docker, ReviewerSettings setti
         bool allRead = !output.Truncated && !result.OutputTruncated;
         return result.ExitCode switch
         {
-            0 => new BuildResult(BuildOutcome.Succeeded, findings, null, allRead),
-            RestoreFailed or CompilationFailed or RestoreAndCompilationFailed =>
-                InterpretFailure(output, findings, limits, allRead && result.ExitCode == CompilationFailed),
+            0 when output.OutOfSpace || limits.Any(CausesFalseErrors) =>
+                InterpretFailure(output, findings, limits, complete: false),
+            0 => new BuildResult(BuildOutcome.Succeeded, findings, null, allRead && limits.Count == 0),
+            BuildFailed => InterpretFailure(output, findings, limits, allRead),
             SourceCopyFailed => BuildResult.Unavailable(
-                "The source could not be copied into the container's temporary space (setting Build.MemoryMegabytes)."),
+                "The source could not be unpacked. Check tar in the SDK image and temporary space (Build.MemoryMegabytes)."),
             SdkUnusable => BuildResult.Unavailable(
                 "The configured image has no usable .NET SDK, or not the version that global.json asks for."),
             DockerFailed => ReportDockerFailure(result),
@@ -241,7 +263,9 @@ internal sealed class BuildContainer(DockerEngine docker, ReviewerSettings setti
         if (findings.Any(finding => finding.IsError))
         {
             string? omitted = blocking.Count > 0 ? BuildLimits.Describe(blocking) : null;
-            return new BuildResult(BuildOutcome.Failed, findings, omitted, complete);
+            bool restoreError = findings.Any(diagnostic =>
+                diagnostic.IsError && diagnostic.Code.StartsWith("NU", StringComparison.OrdinalIgnoreCase));
+            return new BuildResult(BuildOutcome.Failed, findings, omitted, complete && !restoreError && blocking.Count == 0);
         }
 
         return BuildResult.Unavailable(blocking.Count > 0

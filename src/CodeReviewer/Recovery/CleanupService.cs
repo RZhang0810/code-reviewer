@@ -6,6 +6,7 @@ namespace CodeReviewer.Recovery;
 internal sealed class CleanupService(
     IInboxStore inbox,
     IJobStore jobs,
+    BuildBaselineStore buildBaselines,
     EvidenceCleaner evidence,
     ReviewerSettings settings,
     ProblemLog problems,
@@ -29,6 +30,8 @@ internal sealed class CleanupService(
                 nextPrune = time.GetUtcNow() + PruneInterval;
                 await RunStepAsync("inbox entries", PruneInboxAsync, stoppingToken);
                 await RunStepAsync("review jobs", PruneJobsAsync, stoppingToken);
+                await RunStepAsync("build baselines", token =>
+                    buildBaselines.PruneAsync(GetLimit(settings.Retention.EvidenceDays), token), stoppingToken);
                 await RunStepAsync("evidence directories", PruneEvidenceAsync, stoppingToken);
             }
 

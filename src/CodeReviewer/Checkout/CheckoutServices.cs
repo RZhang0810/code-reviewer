@@ -6,6 +6,7 @@ public static class CheckoutServices
     public static IServiceCollection AddCheckout(this IServiceCollection services)
     {
         services.AddSingleton<GitRunner>();
+        services.AddSingleton<SourceArchive>();
         services.AddSingleton<RevisionFetcher>();
         services.AddSingleton<WorkingTreeVerifier>();
         services.AddSingleton<InterruptedCheckout>();

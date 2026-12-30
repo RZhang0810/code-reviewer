@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -24,12 +25,20 @@ internal sealed class BuildOutputParser
 
     private readonly HashSet<BuildDiagnostic> _seen = [];
     private readonly List<BuildDiagnostic> _diagnostics = [];
+    private readonly Stopwatch _timer = Stopwatch.StartNew();
     private int _errorCount;
     private int _warningCount;
 
     public IReadOnlyList<BuildDiagnostic> Diagnostics => _diagnostics;
 
-    /// <summary>True when messages were dropped because there were too many.</summary>
+    // Output after MSBuild starts is untrusted. These markers are for timing only.
+    public long? StartedMs { get; private set; }
+    public long? SourceReadyMs { get; private set; }
+    public long? BuildingMs { get; private set; }
+    public long? FinishedMs { get; private set; }
+    public long? ShutdownMs => _timer.ElapsedMilliseconds - FinishedMs;
+
+    /// <summary>True when messages were dropped or cut short by a limit.</summary>
     public bool Truncated { get; private set; }
 
     /// <summary>True when the container ran out of temporary space, which makes other messages unreliable.</summary>
@@ -37,6 +46,22 @@ internal sealed class BuildOutputParser
 
     public void ReadLine(string line)
     {
+        switch (line)
+        {
+            case "code-reviewer:started":
+                StartedMs ??= _timer.ElapsedMilliseconds;
+                return;
+            case "code-reviewer:source-ready":
+                SourceReadyMs ??= _timer.ElapsedMilliseconds;
+                return;
+            case "code-reviewer:building":
+                BuildingMs ??= _timer.ElapsedMilliseconds;
+                return;
+            case "code-reviewer:finished":
+                FinishedMs = _timer.ElapsedMilliseconds;
+                return;
+        }
+
         if (line.Contains("No space left on device", StringComparison.Ordinal))
         {
             OutOfSpace = true;
@@ -47,8 +72,13 @@ internal sealed class BuildOutputParser
             return;
         }
 
-        string bounded = line.Length > MaxLineLength ? line[..MaxLineLength] : line;
-        Match match = DiagnosticLine.Match(bounded);
+        if (line.Length > MaxLineLength)
+        {
+            Truncated = true;
+            line = line[..MaxLineLength];
+        }
+
+        Match match = DiagnosticLine.Match(line);
         if (match.Success)
         {
             Add(CreateDiagnostic(match));

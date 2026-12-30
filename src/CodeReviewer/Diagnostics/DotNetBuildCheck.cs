@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CodeReviewer.Checkout;
 using CodeReviewer.Secrets;
 
@@ -9,6 +10,7 @@ namespace CodeReviewer.Diagnostics;
 /// </summary>
 internal sealed class DotNetBuildCheck(
     BuildContainer container,
+    BuildBaselineCache baselines,
     DockerEngine docker,
     ReviewerSettings settings,
     ISecretRedactor redactor,
@@ -59,7 +61,9 @@ internal sealed class DotNetBuildCheck(
                 required);
         }
 
+        Stopwatch timer = Stopwatch.StartNew();
         await _gate.WaitAsync(cancellationToken);
+        long queueMs = timer.ElapsedMilliseconds;
         try
         {
             return await BuildAsync(changes, changedPaths, baseSha, targets, required, workspace, cancellationToken);
@@ -67,6 +71,9 @@ internal sealed class DotNetBuildCheck(
         finally
         {
             _gate.Release();
+            logger.LogInformation(
+                "Build checks for {MergeRequest} took {TotalMs} ms including {QueueMs} ms in the queue.",
+                workspace.MergeRequest, timer.ElapsedMilliseconds, queueMs);
         }
     }
 
@@ -79,7 +86,11 @@ internal sealed class DotNetBuildCheck(
         DiagnosticsWorkspace workspace,
         CancellationToken cancellationToken)
     {
+        Stopwatch timer = Stopwatch.StartNew();
         DockerStatus host = await docker.InspectAsync(cancellationToken);
+        logger.LogInformation(
+            "Docker availability check for {MergeRequest} took {ElapsedMs} ms.",
+            workspace.MergeRequest, timer.ElapsedMilliseconds);
         if (host.Problem is not null)
         {
             return CreateCheck(DiagnosticState.Skipped, host.Problem, required);
@@ -138,20 +149,19 @@ internal sealed class DotNetBuildCheck(
         {
             IReadOnlyList<string> files = await workspace.ListFilesAsync(baseSha, cancellationToken);
             BuildTargets targets = BuildTargetSelector.Select(files, changedPaths);
+            RepositoryFiles baseFiles = new(files);
             if (targets.Paths.Count == 0)
             {
                 bool noProjects = !BuildTargetSelector.HasBuildFiles(files);
-                BuildResult nothingBuilt = new(BuildOutcome.Succeeded, [], null, Complete: noProjects);
-                return new BuildBaseline(new RepositoryFiles(files), nothingBuilt);
+                return new BuildBaseline(baseFiles, new Dictionary<string, int>(), BuildOutcome.Succeeded, noProjects);
             }
 
-            BuildResult result = await container.BuildAsync(workspace, baseSha, targets.Paths, host, cancellationToken);
+            BuildBaseline baseline = await baselines.GetOrBuildAsync(
+                workspace, baseSha, targets, baseFiles, host, cancellationToken);
 
             // With other targets, a message can be missing only because its project was not built.
             bool sameTargets = targets.Paths.SequenceEqual(headTargets.Paths, StringComparer.Ordinal);
-            return new BuildBaseline(
-                new RepositoryFiles(files),
-                result with { Complete = result.Complete && sameTargets });
+            return baseline with { Complete = baseline.Complete && sameTargets && headTargets.OmittedCount == 0 };
         }
         catch (Exception exception)
         {
@@ -234,10 +244,10 @@ internal sealed class DotNetBuildCheck(
         int preExisting = messages.Count(message => message.Provenance == DiagnosticProvenance.PreExisting);
         int unknown = messages.Count - introduced - preExisting;
         string counts = $"{introduced} introduced, {preExisting} pre-existing, {unknown} unknown.";
-        return baseline.Result.Outcome switch
+        return baseline.Outcome switch
         {
             BuildOutcome.Unavailable =>
-                $"The base commit could not be built, so only messages in new files are known to be new: {counts} {baseline.Result.Reason}",
+                $"The base commit could not be built, so only messages in new files are known to be new: {counts} {baseline.Reason}",
             BuildOutcome.Failed =>
                 $"Compared with the base commit, whose build also failed and may hide earlier messages: {counts}",
             _ => $"Compared with a build of the base commit: {counts}"

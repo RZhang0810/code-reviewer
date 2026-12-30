@@ -31,7 +31,9 @@
   "build": {
     "enabled": true,
     "dotNetImage": "mcr.microsoft.com/dotnet/sdk:10.0",
-    "nuGetPackagesDirectory": "%USERPROFILE%\\.nuget\\packages"
+    "nuGetPackagesDirectory": "%USERPROFILE%\\.nuget\\packages",
+    "cpus": 6,
+    "memoryMegabytes": 4096
   },
   "projectDefaults": {
     "allowedRequesterIds": [

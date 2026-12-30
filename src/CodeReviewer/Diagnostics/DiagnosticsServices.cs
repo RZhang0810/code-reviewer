@@ -6,6 +6,7 @@ public static class DiagnosticsServices
     {
         services.AddSingleton<DockerEngine>();
         services.AddSingleton<BuildContainer>();
+        services.AddSingleton<BuildBaselineCache>();
         services.AddSingleton<DotNetBuildCheck>();
         services.AddSingleton<PowerShellParser>();
         services.AddSingleton<PowerShellSyntaxCheck>();

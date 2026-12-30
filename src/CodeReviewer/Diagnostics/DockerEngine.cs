@@ -31,10 +31,7 @@ internal sealed class DockerEngine(
 
         try
         {
-            ProcessResult info = await RunAsync(
-                ["info", "--format", "{{.OSType}} {{.NCPU}} {{.MemTotal}}"],
-                QueryTimeout,
-                cancellationToken);
+            ProcessResult info = await QueryHostAsync(cancellationToken);
             DockerStatus status = ReadInfo(info);
             if (!status.Usable)
             {
@@ -42,10 +39,10 @@ internal sealed class DockerEngine(
             }
 
             ProcessResult inspected = await RunAsync(
-                ["image", "inspect", "--format", "{{.Os}}", image],
+                ["image", "inspect", "--format", "{{.Os}} {{.Id}}", image],
                 QueryTimeout,
                 cancellationToken);
-            return CheckImage(inspected) ?? status;
+            return CheckImage(inspected, status);
         }
         catch (ToolUnavailableException)
         {
@@ -152,6 +149,28 @@ internal sealed class DockerEngine(
         return true;
     }
 
+    // Even a formatted "info" asks every CLI plugin for metadata. Use an empty CLI configuration only for
+    // this read, with the active local pipe explicitly selected. Keep normal context handling for TLS and SSH.
+    private async Task<ProcessResult> QueryHostAsync(CancellationToken cancellationToken)
+    {
+        string[] query = ["info", "--format", "{{.OSType}} {{.NCPU}} {{.MemTotal}}"];
+        ProcessResult context = await RunAsync(
+            ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+            QueryTimeout,
+            cancellationToken);
+        string endpoint = context.StandardOutput.Trim();
+        if (context.Succeeded && endpoint is ("npipe:////./pipe/dockerDesktopLinuxEngine" or "npipe:////./pipe/docker_engine"))
+        {
+            string emptyConfig = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            return await RunAsync(
+                ["--config", emptyConfig, "--host", endpoint, .. query],
+                QueryTimeout,
+                cancellationToken);
+        }
+
+        return await RunAsync(query, QueryTimeout, cancellationToken);
+    }
+
     private DockerStatus ReadInfo(ProcessResult result)
     {
         if (result.TimedOut)
@@ -175,20 +194,36 @@ internal sealed class DockerEngine(
 
         _ = int.TryParse(values[1], NumberStyles.None, CultureInfo.InvariantCulture, out int cpus);
         _ = long.TryParse(values[2], NumberStyles.None, CultureInfo.InvariantCulture, out long memoryBytes);
-        return new DockerStatus(null, cpus, memoryBytes / (1024 * 1024));
+        return new DockerStatus(null, cpus, memoryBytes / (1024 * 1024), string.Empty);
     }
 
-    private DockerStatus? CheckImage(ProcessResult result)
+    private DockerStatus CheckImage(ProcessResult result, DockerStatus host)
     {
+        if (result.TimedOut)
+        {
+            return DockerStatus.Unusable("Docker did not answer in time while checking the SDK image.");
+        }
+
         if (!result.Succeeded)
         {
             LogFailure("find the .NET SDK image", result);
             return DockerStatus.Unusable("The configured .NET SDK image is not available locally.");
         }
 
-        return result.StandardOutput.Trim().Equals("linux", StringComparison.OrdinalIgnoreCase)
-            ? null
-            : DockerStatus.Unusable("The configured .NET SDK image is not a Linux image.");
+        string[] fields = result.StandardOutput.Trim().Split(' ');
+        if (!fields[0].Equals("linux", StringComparison.OrdinalIgnoreCase))
+        {
+            return DockerStatus.Unusable("The configured .NET SDK image is not a Linux image.");
+        }
+
+        // Pin both builds to what we inspected even if somebody retags the SDK mid-review.
+        if (fields.Length != 2 || !fields[1].StartsWith("sha256:", StringComparison.Ordinal)
+            || fields[1].Length != 71 || fields[1].AsSpan(7).ContainsAnyExcept("0123456789abcdef"))
+        {
+            return DockerStatus.Unusable("Docker did not return a valid SDK image ID.");
+        }
+
+        return host with { ImageId = fields[1] };
     }
 
     public void LogFailure(string action, ProcessResult result) =>

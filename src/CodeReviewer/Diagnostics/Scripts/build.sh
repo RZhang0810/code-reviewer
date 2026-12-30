@@ -1,12 +1,13 @@
 #!/bin/sh
-# Compiles a merge request inside the throwaway build container. It copies the read-only source to writable memory,
+# Compiles a merge request inside the throwaway build container. It unpacks the read-only source into writable memory,
 # restores packages only from the read-only cache and never runs tests or the built programs.
 #
 # Argument: the number of parallel MSBuild nodes.
-# Exit codes: 0 built, 11 restore failed, 12 compilation failed, 13 both, 20 source copy failed, 21 no usable SDK.
+# Exit codes: 0 built, 12 restore or compilation failed, 20 source transfer failed, 21 no usable SDK.
 set -u
 umask 077
 exec 2>&1
+echo 'code-reviewer:started'
 
 nodes="$1"
 source_root=/work/source
@@ -14,7 +15,7 @@ nuget_config=/input/NuGet.config
 
 export HOME=/work/home
 export TMPDIR=/tmp
-export NUGET_PACKAGES=/work/packages
+export NUGET_PACKAGES=/nuget-cache
 export DOTNET_CLI_HOME="$HOME"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_CLI_UI_LANGUAGE=en
@@ -27,8 +28,13 @@ export MSBUILDTERMINALLOGGER=off
 # Projects that need an app host (including xUnit v3) can override this default.
 export UseAppHost=false
 
-mkdir -p "$source_root" "$HOME/.nuget/NuGet" "$NUGET_PACKAGES" || exit 20
-cp -R /source/. "$source_root/" || exit 20
+mkdir -p "$source_root" "$HOME/.nuget/NuGet" || exit 20
+if [ -f /input/source.tar ]; then
+    tar -xmf /input/source.tar -C "$source_root" || exit 20
+else
+    cp -R /source/. "$source_root/" || exit 20
+fi
+echo 'code-reviewer:source-ready'
 
 # MSBuild SDK resolution ignores RestoreConfigFile and reads the usual config files, so the repository's own feeds are
 # replaced in the copy as well.
@@ -52,8 +58,11 @@ fi
 
 # ContinuousIntegrationBuild stays off because the exported source has no Git metadata for deterministic paths.
 # Avoid downloading unrelated targeting packs, especially Windows Desktop for non-desktop projects.
-run_target() {
-    dotnet msbuild "$source_root/$1" "-target:$2" \
+# -restore runs before Build, with a fresh evaluation after restore. MSBuild skips compilation if restore fails.
+echo 'code-reviewer:building'
+failure=0
+while IFS= read -r target; do
+    dotnet msbuild "$source_root/$target" -restore -target:Build \
         -nologo \
         -noAutoResponse \
         -nodeReuse:false \
@@ -70,21 +79,7 @@ run_target() {
         -property:UseSharedCompilation=false \
         -property:SelfContained=false \
         -property:PublishReadyToRun=false \
-        < /dev/null
-}
-
-restore_failed=0
-build_failed=0
-while IFS= read -r target; do
-    if ! run_target "$target" Restore; then
-        # Building anyway would report missing types that are only a result of the failed restore.
-        restore_failed=1
-    elif ! run_target "$target" Build; then
-        build_failed=2
-    fi
+        < /dev/null || failure=12
 done < /input/targets.txt
-
-failure=$((restore_failed + build_failed))
-if [ "$failure" -ne 0 ]; then
-    exit $((10 + failure))
-fi
+echo 'code-reviewer:finished'
+exit "$failure"

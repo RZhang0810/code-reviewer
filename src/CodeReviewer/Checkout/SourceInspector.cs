@@ -350,7 +350,7 @@ internal sealed class SourceInspector(
     private TemporaryFile CreateTemporaryFile(string extension) => new(paths, extension);
 
     /// <summary>Accepts only full commit IDs of this repository, so no caller can pass an option or a moving name.</summary>
-    private static SourceRepository Open(ICheckoutLease lease, params ReadOnlySpan<string> commits)
+    internal static SourceRepository Open(ICheckoutLease lease, params ReadOnlySpan<string> commits)
     {
         int length = lease.Revision.HeadSha.Length;
         foreach (string commit in commits)

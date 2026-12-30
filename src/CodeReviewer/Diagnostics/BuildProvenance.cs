@@ -12,7 +12,6 @@ internal sealed class BuildProvenance
     private readonly BuildBaseline _baseline;
     private readonly Dictionary<string, string> _oldPaths;
     private readonly HashSet<string> _changedPaths;
-    private readonly Dictionary<MessageKey, int> _baseCounts;
 
     public BuildProvenance(ChangeSet changes, RepositoryFiles headFiles, BuildBaseline baseline)
     {
@@ -23,57 +22,46 @@ internal sealed class BuildProvenance
             .Where(file => file.Kind == ChangeKind.Renamed)
             .DistinctBy(file => file.NewPath, StringComparer.Ordinal)
             .ToDictionary(file => file.NewPath, file => file.OldPath, StringComparer.Ordinal);
-        _baseCounts = baseline.Result.Diagnostics
-            .CountBy(diagnostic => new MessageKey(diagnostic, diagnostic.Path))
-            .ToDictionary();
     }
 
     public IReadOnlyList<(BuildDiagnostic Diagnostic, DiagnosticProvenance Provenance)> Classify(
         IReadOnlyList<BuildDiagnostic> diagnostics)
     {
-        Dictionary<MessageKey, int> headCounts = diagnostics.CountBy(CreateKey).ToDictionary();
-        return diagnostics
-            .Select(diagnostic => (diagnostic, Classify(diagnostic, headCounts)))
+        List<(BuildDiagnostic Diagnostic, string? BasePath, string Key)> messages = new(diagnostics.Count);
+        foreach (BuildDiagnostic diagnostic in diagnostics)
+        {
+            string? path = diagnostic.Path is null ? null : _oldPaths.GetValueOrDefault(diagnostic.Path, diagnostic.Path);
+            messages.Add((diagnostic, path, diagnostic.Fingerprint(path)));
+        }
+
+        Dictionary<string, int> headCounts = messages.CountBy(message => message.Key).ToDictionary();
+        return messages
+            .Select(message => (message.Diagnostic, Classify(
+                message.Diagnostic.Path, message.BasePath, message.Key, headCounts[message.Key])))
             .ToList();
     }
 
-    private DiagnosticProvenance Classify(BuildDiagnostic diagnostic, Dictionary<MessageKey, int> headCounts)
+    private DiagnosticProvenance Classify(string? path, string? basePath, string key, int headCount)
     {
-        MessageKey key = CreateKey(diagnostic);
-        if (_baseCounts.TryGetValue(key, out int baseCount))
+        if (_baseline.Counts.TryGetValue(key, out int baseCount))
         {
             // With more occurrences than before, nothing shows which of them is the new one.
-            return headCounts[key] <= baseCount ? DiagnosticProvenance.PreExisting : DiagnosticProvenance.Unknown;
+            return headCount <= baseCount ? DiagnosticProvenance.PreExisting : DiagnosticProvenance.Unknown;
         }
 
-        if (diagnostic.Path is not null
-            && key.Path is not null
-            && _headFiles.Contains(diagnostic.Path)
-            && !_baseline.Files.Contains(key.Path))
+        if (path is not null && basePath is not null && _headFiles.Contains(path) && !_baseline.Files.Contains(basePath))
         {
             // The file is new, so its messages are too, whatever happened to the base build.
             return DiagnosticProvenance.Introduced;
         }
 
-        if (!_baseline.Result.Complete)
+        if (!_baseline.Complete)
         {
             return DiagnosticProvenance.Unknown;
         }
 
         // A failed base build may not have reached the projects that use the broken one.
-        bool certain = _baseline.Result.Outcome == BuildOutcome.Succeeded
-            || (diagnostic.Path is not null && _changedPaths.Contains(diagnostic.Path));
+        bool certain = _baseline.Outcome == BuildOutcome.Succeeded || (path is not null && _changedPaths.Contains(path));
         return certain ? DiagnosticProvenance.Introduced : DiagnosticProvenance.Unknown;
-    }
-
-    private MessageKey CreateKey(BuildDiagnostic diagnostic) =>
-        new(diagnostic, diagnostic.Path is null ? null : _oldPaths.GetValueOrDefault(diagnostic.Path, diagnostic.Path));
-
-    private readonly record struct MessageKey(string? Path, bool IsError, string Code, string Message)
-    {
-        public MessageKey(BuildDiagnostic diagnostic, string? path)
-            : this(path, diagnostic.IsError, diagnostic.Code, diagnostic.Message)
-        {
-        }
     }
 }
