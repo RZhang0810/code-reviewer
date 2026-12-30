@@ -1,8 +1,9 @@
 namespace CodeReviewer.Publication;
 
 /// <summary>
-/// Renders the Code Review note from saved results and GitLab facts. It never shows the time of a refresh, so
-/// unchanged data gives identical text and the note is not edited.
+/// Renders the Code Review note from saved results and GitLab facts: one line with the verdict, the open findings and
+/// one collapsed section with everything else. It never shows the time of a refresh, so unchanged data gives identical
+/// text and the note is not edited.
 /// </summary>
 internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings, CoverageRenderer coverage)
 {
@@ -19,7 +20,7 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
     public string Render(SummaryModel model)
     {
         MarkdownBuilder page = new();
-        page.Heading(2, "Code Review");
+        page.Heading(3, "Code Review");
         if (model.ActiveJob is not { } active)
         {
             AppendResult(page, model);
@@ -56,78 +57,164 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
 
     private void AppendResult(MarkdownBuilder page, SummaryModel model)
     {
-        AppendVerdict(page, model);
+        ReviewOutcome[] shown = model.Full is null ? [.. model.Later] : [.. model.Later, model.Full];
+        List<Entry> current = CollectCurrent(model, shown);
+        Finding[] earlier = FindEarlier(model, shown);
+
+        AppendVerdict(page, model, [.. current.Select(entry => entry.Finding)], earlier.Length);
         AppendLastRun(page, model);
-        if (model.Full is not null)
-        {
-            AppendReviewed(page, model, model.Full);
-        }
-
-        AppendChecks(page, model);
-        if (model.Full is not null)
-        {
-            AppendReview(page, model, model.Full);
-        }
-
         foreach (ReviewOutcome outcome in model.Later)
         {
-            page.Heading(3, DescribeTitle(outcome));
-            AppendReviewed(page, model, outcome);
-            page.Block($"Scope: {DescribeScope(outcome)}. {DescribeCompletion(outcome)}.");
-            AppendReview(page, model, outcome);
+            page.Block(DescribeLater(model, outcome));
         }
 
-        AppendEarlierFindings(page, model);
-        AppendMetadata(page, model);
+        AppendTable(page, model.Links, current);
+        if (DescribeMetadataProblem(model) is { } problem)
+        {
+            page.Block(problem);
+        }
+
+        page.Details("Details", content =>
+        {
+            AppendOtherFindings(content, model, shown, earlier);
+            AppendTexts(content, page.Length, model.Links, current);
+            AppendMetadata(content, model);
+            foreach (ReviewOutcome outcome in shown)
+            {
+                AppendReview(content, model, outcome);
+            }
+        });
     }
 
-    /// <summary>The first line answers whether the merge request can be merged.</summary>
-    private void AppendVerdict(MarkdownBuilder page, SummaryModel model)
+    /// <summary>
+    /// Open findings of the shown results, each once and with the location that the newest result gave it. A recheck can
+    /// leave a finding open without listing it among its findings.
+    /// </summary>
+    private static List<Entry> CollectCurrent(SummaryModel model, IReadOnlyList<ReviewOutcome> shown)
+    {
+        IEnumerable<Entry> listed = shown.SelectMany(outcome =>
+            outcome.Findings.Select(finding => new Entry(model.WithLatestStatus(finding), outcome.Revision)));
+        IEnumerable<Entry> rechecked = shown
+            .SelectMany(outcome => outcome.Rechecks)
+            .Where(result => model.Findings.ContainsKey(result.IssueId))
+            .Select(result => new Entry(model.Findings[result.IssueId], null));
+        return
+        [
+            .. Sort(listed.Concat(rechecked)
+                .DistinctBy(entry => entry.Finding.IssueId)
+                .Where(entry => IsOpen(entry.Finding)))
+        ];
+    }
+
+    /// <summary>Open findings that none of the shown results mentions and whose threads no person resolved.</summary>
+    private static Finding[] FindEarlier(SummaryModel model, IReadOnlyList<ReviewOutcome> shown) =>
+    [
+        .. model.Findings.Values.Where(finding =>
+            IsOpen(finding)
+            && !shown.Any(outcome => FindingEvidence.Mentions(outcome, finding.IssueId))
+            && !model.ResolvedEarlierIssueIds.Contains(finding.IssueId))
+    ];
+
+    private static bool IsOpen(Finding finding) => finding.Status is FindingStatus.Open or FindingStatus.Uncertain;
+
+    /// <summary>The first line answers whether the merge request can be merged. All reasons against it follow.</summary>
+    private void AppendVerdict(MarkdownBuilder page, SummaryModel model, IReadOnlyList<Finding> current, int earlier)
+    {
+        List<string> parts = [$"**{DescribeVerdict(model)}**"];
+        if (model.Full is not null || model.Later.Count > 0)
+        {
+            parts.Add(CountFindings(current));
+        }
+
+        if (earlier > 0)
+        {
+            parts.Add($"{earlier} earlier still open");
+        }
+
+        if (model.Full is { } full)
+        {
+            parts.Add($"{full.Coverage.ReviewedFiles} of {full.Coverage.EligibleFiles} files");
+            if (DescribeGap(full) is { } gap)
+            {
+                parts.Add(gap);
+            }
+
+            parts.Add(DescribeCommit(model, full));
+        }
+
+        page.Block(string.Join(" · ", parts));
+        if (model.Snapshot.IsOpen && model.Recommendation.Kind != RecommendationKind.Ready)
+        {
+            page.List(model.Recommendation.Reasons.Select(reason => text.Inline(reason.Text, 1000)));
+        }
+    }
+
+    private string DescribeVerdict(SummaryModel model)
     {
         if (!model.Snapshot.IsOpen)
         {
-            page.Block($"**Merge request: {text.Inline(model.Snapshot.State)}.** A merge recommendation no longer applies.");
+            string state = text.Inline(model.Snapshot.State);
+            return state.Length == 0 ? "Not open" : char.ToUpperInvariant(state[0]) + state[1..];
+        }
+
+        return model.Recommendation.Kind switch
+        {
+            RecommendationKind.Ready => "Mergeable",
+            RecommendationKind.Blocked => "Not mergeable",
+            RecommendationKind.Pending => "Not mergeable yet",
+            _ => "Not confirmed as mergeable"
+        };
+    }
+
+    /// <summary>For example "3 findings (1 P1 blocking, 2 P3)".</summary>
+    private static string CountFindings(IReadOnlyList<Finding> open)
+    {
+        if (open.Count == 0)
+        {
+            return "no open findings";
+        }
+
+        IEnumerable<string> groups = open
+            .GroupBy(finding => (finding.Priority, Blocking: FindingEvidence.IsBlocking(finding)))
+            .OrderBy(group => group.Key.Priority)
+            .ThenByDescending(group => group.Key.Blocking)
+            .Select(group => $"{group.Count()} {group.Key.Priority}{(group.Key.Blocking ? " blocking" : string.Empty)}");
+        return $"{open.Count} {(open.Count == 1 ? "finding" : "findings")} ({string.Join(", ", groups)})";
+    }
+
+    /// <summary>Null for a complete and published review.</summary>
+    private static string? DescribeGap(ReviewOutcome outcome) => outcome switch
+    {
+        { State: not JobState.Completed } => "partial review",
+        { PublicationCompleted: false } => "not completely published",
+        _ => null
+    };
+
+    private static string DescribeCommit(SummaryModel model, ReviewOutcome outcome)
+    {
+        string commit = model.Links.FormatCommit(outcome.Revision.HeadSha);
+        if (model.Snapshot.Revision is not { } current || current == outcome.Revision)
+        {
+            return commit;
+        }
+
+        return current.HeadSha == outcome.Revision.HeadSha
+            ? $"{commit} (outdated: the diff changed)"
+            : $"{commit} (outdated, now at {model.Links.FormatCommit(current.HeadSha)})";
+    }
+
+    /// <summary>The reasons already say when a full review is missing. This line adds why the last run ended.</summary>
+    private void AppendLastRun(MarkdownBuilder page, SummaryModel model)
+    {
+        if (model.LastUnsuccessfulJob is not { } ended)
+        {
             return;
         }
 
-        Recommendation recommendation = model.Recommendation;
-        string verdict = recommendation.Kind switch
-        {
-            RecommendationKind.Ready => "**Mergeable**",
-            RecommendationKind.Blocked => "**Not mergeable**",
-            RecommendationKind.Pending => "**Not mergeable yet**",
-            _ => "**Not confirmed as mergeable**"
-        };
-        string[] reasons = [.. recommendation.Reasons.Select(reason => text.Inline(reason.Text, 1000))];
-        if (recommendation.Kind == RecommendationKind.Ready || reasons.Length == 0)
-        {
-            page.Block(verdict);
-        }
-        else if (reasons.Length == 1)
-        {
-            page.Block($"{verdict} — {reasons[0]}");
-        }
-        else
-        {
-            page.Block(verdict);
-            page.List(reasons);
-        }
-    }
-
-    private void AppendLastRun(MarkdownBuilder page, SummaryModel model)
-    {
-        if (model.LastUnsuccessfulJob is { } ended)
-        {
-            string detail = text.Inline(ended.Detail, 500);
-            page.Block(
-                $"**Last run:** {DescribeJob(ended)} {ReviewLabels.Ended(ended.State)}."
-                + (detail.Length > 0 ? $" {detail}" : string.Empty));
-        }
-
-        if (model.Full is null)
-        {
-            page.Block("No full review has finished yet.");
-        }
+        string detail = text.Inline(ended.Detail, 500);
+        page.Block(
+            $"**Last run:** {DescribeJob(ended)} {ReviewLabels.Ended(ended.State)}."
+            + (detail.Length > 0 ? $" {detail}" : string.Empty));
     }
 
     private string DescribeJob(ReviewJob job)
@@ -138,132 +225,54 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
             + (focus.Length > 0 ? $" ({focus})" : string.Empty);
     }
 
-    private void AppendReview(MarkdownBuilder page, SummaryModel model, ReviewOutcome outcome)
+    /// <summary>One line for a result that is newer than the full review.</summary>
+    private static string DescribeLater(SummaryModel model, ReviewOutcome outcome)
     {
-        page.List("Why the result is partial:", outcome.IncompleteReasons, MaximumReasons, reason => text.Inline(reason, 500));
-        AppendRechecks(page, model, outcome);
-        AppendFindings(page, model, outcome);
-        AppendUncertainties(page, outcome, model.Links);
-        coverage.Append(page, outcome);
+        string result = outcome.Rechecks.Count > 0
+            ? string.Join(", ", outcome.Rechecks
+                .GroupBy(recheck => recheck.Verdict)
+                .OrderBy(group => group.Key)
+                .Select(group => $"{group.Count()} {ReviewLabels.Verdict(group.Key).ToLowerInvariant()}"))
+            : CountFindings([.. outcome.Findings.Select(model.WithLatestStatus).Where(IsOpen)]);
+        string gap = DescribeGap(outcome) is { } problem ? $" · {problem}" : string.Empty;
+        return $"**{DescribeTitle(outcome, isLater: true)}** at {DescribeCommit(model, outcome)}: {result}{gap}";
     }
 
-    private static string DescribeTitle(ReviewOutcome outcome) => outcome.EffectiveScope switch
+    private static string DescribeTitle(ReviewOutcome outcome, bool isLater) => outcome.EffectiveScope switch
     {
-        ReviewScopeKind.Full => "Later full review",
+        ReviewScopeKind.Full => isLater ? "Later full review" : "Full review",
         ReviewScopeKind.Focused => "Focused review",
         ReviewScopeKind.Incremental => "Incremental review",
         _ => "Recheck"
     };
 
-    private static void AppendReviewed(MarkdownBuilder page, SummaryModel model, ReviewOutcome outcome)
+    private void AppendTable(MarkdownBuilder page, GitLabLinks links, IReadOnlyList<Entry> entries)
     {
-        string commit = model.Links.FormatCommit(outcome.Revision.HeadSha);
-        if (model.Snapshot.Revision is { } current && current != outcome.Revision)
-        {
-            commit += current.HeadSha == outcome.Revision.HeadSha
-                ? " (outdated: the diff changed)"
-                : $" (outdated, now at {model.Links.FormatCommit(current.HeadSha)})";
-        }
-
-        Finding[] open =
-        [
-            .. outcome.Findings.Select(model.WithLatestStatus)
-                .Where(finding => finding.Status is FindingStatus.Open or FindingStatus.Uncertain)
-        ];
-        page.Block($"Reviewed {commit} · {CountFindings(open)}");
-    }
-
-    private static string CountFindings(IReadOnlyList<Finding> open)
-    {
-        int blocking = open.Count(FindingEvidence.IsBlocking);
-        string counts = string.Join(", ", Enum.GetValues<FindingPriority>()
-            .Select(priority => $"{priority}: {open.Count(finding => finding.Priority == priority)}"));
-        return $"**{open.Count} open {(open.Count == 1 ? "finding" : "findings")}** · "
-            + $"{blocking} blocking · {open.Count - blocking} non-blocking ({counts})";
-    }
-
-    private static string DescribeCompletion(ReviewOutcome outcome) => outcome switch
-    {
-        { State: not JobState.Completed } => "Partial",
-        { PublicationCompleted: false } => "Complete but not completely published",
-        _ => "Complete"
-    };
-
-    private string DescribeScope(ReviewOutcome outcome)
-    {
-        string scope = ReviewLabels.Scope(outcome.EffectiveScope).ToLowerInvariant();
-        if (outcome.EffectiveScope == ReviewScopeKind.Focused)
-        {
-            scope += $": {text.Inline(outcome.RequestedScope.Focus)}";
-        }
-
-        if (outcome.RequestedScope.Kind != outcome.EffectiveScope)
-        {
-            scope += $", requested: {ReviewLabels.Scope(outcome.RequestedScope.Kind).ToLowerInvariant()}";
-        }
-
-        string note = text.Inline(outcome.ScopeNote?.TrimEnd('.'), 500);
-        return note.Length > 0 ? $"{scope}. {note}" : scope;
-    }
-
-    private void AppendRechecks(MarkdownBuilder page, SummaryModel model, ReviewOutcome outcome)
-    {
-        if (outcome.Rechecks.Count == 0)
+        if (entries.Count == 0)
         {
             return;
         }
 
-        page.Table(
-            ["Finding", "Result", "Evidence"],
-            outcome.Rechecks.OrderBy(result => result.IssueId, StringComparer.Ordinal).Take(MaximumRows).Select(result => new[]
-            {
-                model.Findings.TryGetValue(result.IssueId, out Finding? finding)
-                    ? FormatTitle(finding, model.Links)
-                    : text.Inline(result.IssueId),
-                ReviewLabels.Verdict(result.Verdict),
-                text.Inline(result.Evidence, 200)
-            }));
-        AppendOmitted(page, outcome.Rechecks.Count);
-    }
-
-    private void AppendFindings(MarkdownBuilder page, SummaryModel model, ReviewOutcome outcome)
-    {
-        Finding[] current = [.. outcome.Findings.Select(model.WithLatestStatus)];
-        if (current.Length == 0)
-        {
-            return;
-        }
-
-        AppendFindingTable(page, model.Links, current, outcome.Revision);
-        AppendDetails(page, model.Links, outcome.Revision, current);
-    }
-
-    private void AppendFindingTable(
-        MarkdownBuilder page,
-        GitLabLinks links,
-        IReadOnlyList<Finding> items,
-        RevisionIdentity? revision)
-    {
-        // The status needs a column only when it differs from what the line above says.
-        bool showStatus = items.Any(finding => finding.Status != FindingStatus.Open);
-        List<string> headers = ["Priority", "Finding", "Location", "Found by"];
+        // The status needs a column only when a finding is not simply open.
+        bool showStatus = entries.Any(entry => entry.Finding.Status != FindingStatus.Open);
+        List<string> headers = ["Priority", "Finding", "Location"];
         if (showStatus)
         {
             headers.Add("Status");
         }
 
-        page.Table(headers, Sort(items).Take(MaximumRows).Select(finding => CreateRow(finding, revision, links, showStatus)));
-        AppendOmitted(page, items.Count);
+        page.Table(headers, entries.Take(MaximumRows).Select(entry => CreateRow(entry, links, showStatus)));
+        AppendOmitted(page, entries.Count);
     }
 
-    private string[] CreateRow(Finding finding, RevisionIdentity? revision, GitLabLinks links, bool showStatus)
+    private string[] CreateRow(Entry entry, GitLabLinks links, bool showStatus)
     {
+        Finding finding = entry.Finding;
         List<string> cells =
         [
             FindingEvidence.IsBlocking(finding) ? $"**{finding.Priority} blocking**" : $"{finding.Priority}",
             FormatTitle(finding, links),
-            FormatLocation(finding, revision, links),
-            string.Join(", ", finding.Contributors.Select(name => text.Inline(name)))
+            FormatLocation(finding, entry.Revision, links)
         ];
         if (showStatus)
         {
@@ -290,226 +299,187 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
         return GitLabLinks.Format(findings.DescribeLocation(location, nameOnly: url is not null), url);
     }
 
-    /// <summary>
-    /// A finding without a thread is described here. That happens for advisory findings when the project requires
-    /// every thread to be resolved, so that optional feedback cannot block a merge.
-    /// </summary>
-    private void AppendDetails(
-        MarkdownBuilder page,
-        GitLabLinks links,
-        RevisionIdentity revision,
-        IReadOnlyList<Finding> items)
+    /// <summary>Findings that the visible table leaves out, separated by what they mean for the verdict.</summary>
+    private void AppendOtherFindings(
+        MarkdownBuilder content,
+        SummaryModel model,
+        IReadOnlyList<ReviewOutcome> shown,
+        IReadOnlyList<Finding> earlier)
     {
-        Finding[] withoutThread =
-            [.. Sort(items).Where(finding => finding.NoteId is null && finding.Status == FindingStatus.Open)];
-        if (withoutThread.Length == 0)
+        AppendGroup(content, model.Links, "**Earlier findings that are still open**", earlier);
+        AppendGroup(
+            content,
+            model.Links,
+            "**Earlier findings resolved by a person** (not rechecked, no effect on the verdict)",
+            [.. model.ResolvedEarlierIssueIds.Select(id => model.Findings[id])]);
+        AppendGroup(
+            content,
+            model.Links,
+            "**No longer open**",
+            [
+                .. shown.SelectMany(outcome => outcome.Findings)
+                    .Select(model.WithLatestStatus)
+                    .Where(finding => !IsOpen(finding))
+                    .DistinctBy(finding => finding.IssueId)
+            ]);
+    }
+
+    private void AppendGroup(MarkdownBuilder content, GitLabLinks links, string title, IReadOnlyList<Finding> items)
+    {
+        if (items.Count > 0)
+        {
+            content.Block(title);
+            AppendTable(content, links, [.. Sort(items.Select(finding => new Entry(finding, null)))]);
+        }
+    }
+
+    /// <summary>
+    /// A finding without a comment of its own is described here. That happens for advisory findings when the project
+    /// requires every thread to be resolved, so that optional feedback cannot block a merge.
+    /// </summary>
+    private void AppendTexts(MarkdownBuilder content, int pageLength, GitLabLinks links, IReadOnlyList<Entry> current)
+    {
+        Entry[] withoutComment =
+            [.. current.Where(entry => entry.Finding is { NoteId: null, Status: FindingStatus.Open } && entry.Revision is not null)];
+        if (withoutComment.Length == 0)
         {
             return;
         }
 
-        page.Details("Details of findings without a thread", content =>
+        content.Block("**Findings without a comment of their own**");
+        for (int index = 0; index < withoutComment.Length; index++)
         {
-            for (int index = 0; index < withoutThread.Length; index++)
+            if (pageLength + content.Length > DetailBudget)
             {
-                if (page.Length + content.Length > DetailBudget)
-                {
-                    content.Block($"{withoutThread.Length - index} more findings are listed only in the table.");
-                    return;
-                }
-
-                Finding finding = withoutThread[index];
-                bool linkLocation = finding.Location.Side == DiffSide.New || finding.LastSeenHeadSha == revision.HeadSha;
-                RevisionIdentity locationRevision = revision with { HeadSha = finding.LastSeenHeadSha };
-                content.Block(findings.RenderWithLocation(finding, locationRevision, links, DetailFieldLength, linkLocation));
+                content.Block($"{withoutComment.Length - index} more findings are listed only in the table.");
+                return;
             }
-        });
+
+            (Finding finding, RevisionIdentity? revision) = withoutComment[index];
+            bool linkLocation = finding.Location.Side == DiffSide.New || finding.LastSeenHeadSha == revision!.HeadSha;
+            RevisionIdentity locationRevision = revision! with { HeadSha = finding.LastSeenHeadSha };
+            content.Block(findings.RenderWithLocation(finding, locationRevision, links, DetailFieldLength, linkLocation));
+        }
     }
 
-    private void AppendUncertainties(MarkdownBuilder page, ReviewOutcome outcome, GitLabLinks links)
+    /// <summary>Null unless the title or the description needs a correction.</summary>
+    private static string? DescribeMetadataProblem(SummaryModel model)
     {
-        UncertainItem[] items = [.. outcome.Uncertainties.OrderBy(item => item.Priority)];
-        page.List(
+        if (model.Metadata is not { } outcome)
+        {
+            return null;
+        }
+
+        string? fields = (outcome.Metadata.TitleAccurate, outcome.Metadata.DescriptionAccurate) switch
+        {
+            (false, false) => "The title and description need an update",
+            (false, _) => "The title needs an update",
+            (_, false) => "The description needs an update",
+            _ => null
+        };
+        string commit = model.Full?.Revision.HeadSha == outcome.Revision.HeadSha
+            ? string.Empty
+            : $" (checked at {model.Links.FormatCommit(outcome.Revision.HeadSha)})";
+        return fields is null ? null : $"**{fields}**{commit}. The reason is in the details.";
+    }
+
+    private void AppendMetadata(MarkdownBuilder content, SummaryModel model)
+    {
+        if (DescribeMetadataProblem(model) is null || model.Metadata?.Metadata is not { } metadata)
+        {
+            return;
+        }
+
+        content.Block($"**Title and description:** {text.Inline(metadata.Evidence, 600)}");
+        if (metadata.TitleAccurate == false && !string.IsNullOrWhiteSpace(metadata.ProposedTitle))
+        {
+            content.Block($"**Suggested title:** {text.Inline(metadata.ProposedTitle)}");
+        }
+
+        if (metadata.DescriptionAccurate == false && !string.IsNullOrWhiteSpace(metadata.ProposedDescription))
+        {
+            content.Block("**Suggested description:**");
+            content.Block(text.Code(metadata.ProposedDescription, "markdown"));
+        }
+    }
+
+    private void AppendReview(MarkdownBuilder content, SummaryModel model, ReviewOutcome outcome)
+    {
+        content.Heading(4, DescribeTitle(outcome, isLater: outcome != model.Full));
+        content.Block($"{ReviewLabels.Depth(outcome.Depth)}, scope: {DescribeScope(outcome)}.");
+        content.List("Why the result is partial:", outcome.IncompleteReasons, MaximumReasons, reason => text.Inline(reason, 500));
+        AppendRechecks(content, model, outcome);
+        AppendQuestions(content, model, outcome);
+        coverage.Append(content, outcome);
+    }
+
+    private string DescribeScope(ReviewOutcome outcome)
+    {
+        string scope = ReviewLabels.Scope(outcome.EffectiveScope).ToLowerInvariant();
+        if (outcome.EffectiveScope == ReviewScopeKind.Focused)
+        {
+            scope += $": {text.Inline(outcome.RequestedScope.Focus)}";
+        }
+
+        if (outcome.RequestedScope.Kind != outcome.EffectiveScope)
+        {
+            scope += $", requested: {ReviewLabels.Scope(outcome.RequestedScope.Kind).ToLowerInvariant()}";
+        }
+
+        string note = text.Inline(outcome.ScopeNote?.TrimEnd('.'), 500);
+        return note.Length > 0 ? $"{scope}. {note}" : scope;
+    }
+
+    private void AppendRechecks(MarkdownBuilder content, SummaryModel model, ReviewOutcome outcome)
+    {
+        if (outcome.Rechecks.Count == 0)
+        {
+            return;
+        }
+
+        content.Table(
+            ["Finding", "Result", "Evidence"],
+            outcome.Rechecks.OrderBy(result => result.IssueId, StringComparer.Ordinal).Take(MaximumRows).Select(result => new[]
+            {
+                model.Findings.TryGetValue(result.IssueId, out Finding? finding)
+                    ? FormatTitle(finding, model.Links)
+                    : text.Inline(result.IssueId),
+                ReviewLabels.Verdict(result.Verdict),
+                text.Inline(result.Evidence, 200)
+            }));
+        AppendOmitted(content, outcome.Rechecks.Count);
+    }
+
+    /// <summary>A question that only repeats an earlier finding is left out, because the findings above include it.</summary>
+    private void AppendQuestions(MarkdownBuilder content, SummaryModel model, ReviewOutcome outcome)
+    {
+        UncertainItem[] items =
+        [
+            .. outcome.Uncertainties
+                .Where(item => !model.Findings.Keys.Any(id => item.Title.StartsWith($"{id}: ", StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(item => item.Priority)
+        ];
+        content.List(
             "**Open questions** (not confirmed defects)",
             items,
             MaximumQuestions,
-            item => DescribeUncertainty(item, outcome.Revision, links));
-        page.Details("Why these questions are open", content => content.List(
-            string.Empty,
-            items,
-            MaximumQuestions,
-            item => $"{text.Inline(item.Title)}: {text.Inline(item.Reason, 1500)}"));
+            item => DescribeQuestion(item, outcome.Revision, model.Links));
     }
 
-    private string DescribeUncertainty(UncertainItem item, RevisionIdentity revision, GitLabLinks links)
+    private string DescribeQuestion(UncertainItem item, RevisionIdentity revision, GitLabLinks links)
     {
         string location = item.Location is null
             ? string.Empty
             : $" ({findings.FormatLocation(item.Location, revision, links)})";
         string effect = item.PotentialBlocker ? ", potential blocker" : string.Empty;
-        return $"{item.Priority}{effect}: {text.Inline(item.Title)}{location}";
+        return $"{item.Priority}{effect}: **{text.Inline(item.Title)}**{location} {text.Inline(item.Reason, 1500)}";
     }
 
-    /// <summary>Shows earlier findings separately according to whether their threads still affect the recommendation.</summary>
-    private void AppendEarlierFindings(MarkdownBuilder page, SummaryModel model)
-    {
-        IEnumerable<ReviewOutcome> shown = model.Full is null ? model.Later : model.Later.Append(model.Full);
-        HashSet<string> mentioned =
-        [
-            .. shown.SelectMany(outcome => outcome.Findings.Select(finding => finding.IssueId)
-                .Concat(outcome.Rechecks.Select(result => result.IssueId)))
-        ];
-        Finding[] earlier =
-        [
-            .. model.Findings.Values.Where(finding =>
-                finding.Status is FindingStatus.Open or FindingStatus.Uncertain
-                && !mentioned.Contains(finding.IssueId)
-                && !model.ResolvedEarlierIssueIds.Contains(finding.IssueId))
-        ];
-        if (earlier.Length > 0)
-        {
-            page.Heading(3, "Earlier findings that are still open");
-            page.Block(CountFindings(earlier));
-            AppendFindingTable(page, model.Links, earlier, revision: null);
-        }
-
-        if (model.ResolvedEarlierIssueIds.Count > 0)
-        {
-            IEnumerable<Finding> resolved = model.ResolvedEarlierIssueIds.Select(id => model.Findings[id]);
-            page.Heading(3, "Earlier findings resolved by a person");
-            page.Block("These findings were not rechecked on this revision and do not affect the recommendation.");
-            page.Table(
-                ["Priority", "Finding", "Last known location"],
-                Sort(resolved).Take(MaximumRows).Select(finding => new[]
-                {
-                    $"{finding.Priority}",
-                    FormatTitle(finding, model.Links),
-                    FormatLocation(finding, null, model.Links)
-                }));
-            AppendOmitted(page, model.ResolvedEarlierIssueIds.Count);
-        }
-    }
-
-    /// <summary>The check table already shows matching texts, so only a needed correction gets a section.</summary>
-    private void AppendMetadata(MarkdownBuilder page, SummaryModel model)
-    {
-        if (model.Metadata is not { } outcome
-            || outcome.Metadata is not { } metadata
-            || (metadata.TitleAccurate != false && metadata.DescriptionAccurate != false))
-        {
-            return;
-        }
-
-        string fields = (metadata.TitleAccurate, metadata.DescriptionAccurate) switch
-        {
-            (false, false) => "Title and description need an update",
-            (false, _) => "Title needs an update",
-            _ => "Description needs an update"
-        };
-        string commit = model.Full?.Revision.HeadSha == outcome.Revision.HeadSha
-            ? string.Empty
-            : $" (checked at {model.Links.FormatCommit(outcome.Revision.HeadSha)})";
-        page.Block($"**{fields}**{commit}: {text.Inline(metadata.Evidence, 600)}");
-        if (metadata.TitleAccurate == false && !string.IsNullOrWhiteSpace(metadata.ProposedTitle))
-        {
-            page.Block($"**Suggested title** {text.Inline(metadata.ProposedTitle)}");
-        }
-
-        if (metadata.DescriptionAccurate == false && !string.IsNullOrWhiteSpace(metadata.ProposedDescription))
-        {
-            page.Details("Suggested description", content => content.Block(text.Code(metadata.ProposedDescription, "markdown")));
-        }
-    }
-
-    private static string DescribeAccuracy(bool? accurate) => accurate switch
-    {
-        true => "Matches",
-        false => "Needs an update",
-        _ => "Not verified"
-    };
-
-    private void AppendChecks(MarkdownBuilder page, SummaryModel model)
-    {
-        MergeRequestSnapshot snapshot = model.Snapshot;
-        List<string[]> rows = [];
-        if (snapshot.IsOpen)
-        {
-            rows.Add(["Recommendation", $"{model.Recommendation.Kind} (advisory)"]);
-        }
-
-        if (model.Full is { } full)
-        {
-            rows.Add(
-            [
-                "Review",
-                $"{DescribeCompletion(full)} · {ReviewLabels.Depth(full.Depth).ToLowerInvariant()} · "
-                    + $"{full.Coverage.ReviewedFiles} of {full.Coverage.EligibleFiles} files"
-            ]);
-        }
-
-        MetadataAssessment? metadata = model.Metadata?.Metadata;
-        rows.Add(["MR title", DescribeAccuracy(metadata?.TitleAccurate)]);
-        rows.Add(["MR description", DescribeAccuracy(metadata?.DescriptionAccurate)]);
-        rows.Add(["Pipeline", GitLabLinks.Format($"{DescribeCi(snapshot.Ci.State)}", snapshot.Ci.PipelineUrl)]);
-        rows.Add(["Merge conflicts", DescribeConflicts(snapshot.HasConflicts)]);
-        rows.Add(["Approvals", DescribeApprovals(snapshot.Approvals)]);
-        rows.Add(["Open discussions", DescribeDiscussions(snapshot)]);
-        rows.Add(["Draft", snapshot.Draft ? "Yes" : "No"]);
-        rows.Add(["GitLab merge status", DescribeMergeStatus(snapshot.DetailedMergeStatus)]);
-        page.Table(["Check", "Result"], rows);
-    }
-
-    private static string DescribeCi(CiState state) => state switch
-    {
-        CiState.NotRequired => "Not required",
-        _ => state.ToString()
-    };
-
-    private string DescribeApprovals(ApprovalSnapshot approvals)
-    {
-        if (!approvals.Available)
-        {
-            return "Not available";
-        }
-
-        string status = approvals switch
-        {
-            { Satisfied: false } => $"Missing: {approvals.Remaining} of {approvals.Required} required",
-            { Required: 0 } => "None required",
-            _ => $"Satisfied: {approvals.Required} required"
-        };
-        return approvals.ApprovedBy.Count == 0
-            ? status
-            : $"{status}. Approved by {string.Join(", ", approvals.ApprovedBy.Take(20).Select(name => text.Inline(name)))}";
-    }
-
-    private static string DescribeConflicts(bool? hasConflicts) => hasConflicts switch
-    {
-        true => "Yes",
-        false => "No",
-        _ => "Not known yet"
-    };
-
-    private static string DescribeDiscussions(MergeRequestSnapshot snapshot)
-    {
-        if (snapshot.Unavailable.Contains(MergeRequestSnapshotReader.DiscussionsName))
-        {
-            return "Not available";
-        }
-
-        return snapshot.DiscussionsMustBeResolved
-            ? $"{snapshot.OpenDiscussions}, all must be resolved before the merge"
-            : $"{snapshot.OpenDiscussions}";
-    }
-
-    private string DescribeMergeStatus(string status) => MergeStatusRules.TryGet(status, out string? meaning, out _)
-        ? meaning
-        : $"Unrecognized: {text.Inline(status)}";
-
-    private static IEnumerable<Finding> Sort(IEnumerable<Finding> items) =>
-        items.OrderBy(finding => finding.Priority)
-            .ThenBy(finding => finding.Location.Path, StringComparer.Ordinal)
-            .ThenBy(finding => finding.Location.StartLine)
-            .ThenBy(finding => finding.IssueId, StringComparer.Ordinal);
+    private static IEnumerable<Entry> Sort(IEnumerable<Entry> entries) =>
+        entries.OrderBy(entry => entry.Finding.Priority)
+            .ThenBy(entry => entry.Finding.Location.Path, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Finding.Location.StartLine)
+            .ThenBy(entry => entry.Finding.IssueId, StringComparer.Ordinal);
 
     private static void AppendOmitted(MarkdownBuilder page, int count)
     {
@@ -518,4 +488,7 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
             page.Block($"{count - MaximumRows} more rows are not shown.");
         }
     }
+
+    /// <summary>A finding with the revision of the result that lists it. Null when only its own commit is known.</summary>
+    private sealed record Entry(Finding Finding, RevisionIdentity? Revision);
 }

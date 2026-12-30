@@ -1,6 +1,6 @@
 namespace CodeReviewer.Publication;
 
-/// <summary>Renders the collapsed evidence of one review: files, reviewers, verification, diagnostics and timing.</summary>
+/// <summary>Renders the evidence of one review for the collapsed part of the summary: files, reviewers, verification, diagnostics and timing.</summary>
 internal sealed class CoverageRenderer(PublicText text)
 {
     private const int MaximumFiles = 50;
@@ -8,17 +8,16 @@ internal sealed class CoverageRenderer(PublicText text)
     private const int MaximumMessages = 20;
     private const string NotConfirmed = "not confirmed";
 
-    public void Append(MarkdownBuilder page, ReviewOutcome outcome) =>
-        page.Details("Review details", content =>
-        {
-            AppendFiles(content, outcome.Coverage);
-            AppendReviewers(content, outcome.Reviewers);
-            AppendVerification(content, outcome);
-            AppendDiagnostics(content, outcome.Diagnostics);
-            content.Block(
-                $"Started {ReviewLabels.Time(outcome.StartedAt)}, finished {ReviewLabels.Time(outcome.FinishedAt)}, "
-                + $"elapsed {ReviewLabels.Duration(outcome.FinishedAt - outcome.StartedAt)}.");
-        });
+    public void Append(MarkdownBuilder content, ReviewOutcome outcome)
+    {
+        AppendFiles(content, outcome.Coverage);
+        AppendReviewers(content, outcome.Reviewers);
+        AppendVerification(content, outcome);
+        AppendDiagnostics(content, outcome.Diagnostics);
+        content.Block(
+            $"Started {ReviewLabels.Time(outcome.StartedAt)}, finished {ReviewLabels.Time(outcome.FinishedAt)}, "
+            + $"elapsed {ReviewLabels.Duration(outcome.FinishedAt - outcome.StartedAt)}.");
+    }
 
     private void AppendFiles(MarkdownBuilder content, ReviewCoverage coverage)
     {

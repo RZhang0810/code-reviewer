@@ -176,23 +176,24 @@ or `fresh` to review again.
 ## What the summary means
 
 While a review runs, the comment is one status line that updates about every 30 seconds, with any earlier result folded.
-The finished summary starts with whether the merge request is mergeable. Longer evidence is folded.
+The finished summary starts with one line: the verdict, the open findings, the reviewed files and the commit. All reasons
+against a merge and a table of the open findings follow. Everything else is under **Details**: earlier findings, open
+questions, rechecks, reviewers, verification and build results.
 
 A finding comment at the affected line shows only the title, the problem, the fix and the models that listed the finding
 with their reasoning level. For the full evidence, ask the bot in that discussion.
 
-| Recommendation | Meaning |
+| Verdict | Meaning |
 |---|---|
-| Outdated | The merge request changed after the review. |
-| Blocked | There is a confirmed blocker, a conflict or a failed required check. |
-| Inconclusive | Part of the review, the verification or the GitLab data is missing. |
-| Pending | CI, approvals, discussions or the draft state are still open. |
-| Ready | A complete full review of this commit exists and all checks pass. |
+| Not confirmed as mergeable | The merge request changed after the review, or part of the review, the verification or the GitLab data is missing. |
+| Not mergeable | There is a confirmed blocker, a conflict or a failed required check. |
+| Not mergeable yet | CI, approvals, discussions or the draft state are still open. |
+| Mergeable | A complete full review of this commit exists and all checks pass. |
 
-The first matching row wins, and all reasons stay visible. P0 and P1 findings block. P2 blocks only for a category in
+The verdict is advice and does not change the merge request in GitLab. P0 and P1 findings block. P2 blocks only for a category in
 `blockingP2Categories`, and P3 is advisory. A review is **Partial** when a reviewer, a file, a verification or a
 required build is missing. Focused reviews and rechecks count only for their own scope. A project without a pipeline is
-never Ready unless its `ci` setting is `NotRequired`.
+never **Mergeable** unless its `ci` setting is `NotRequired`. A failed pipeline that is not required does not count.
 
 ## Limits worth knowing
 

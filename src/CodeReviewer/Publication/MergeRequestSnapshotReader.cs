@@ -12,8 +12,8 @@ internal sealed class MergeRequestSnapshotReader(
     ILogger<MergeRequestSnapshotReader> logger)
 {
     public const string ApprovalsName = "approvals";
-    public const string DiscussionsName = "open discussions";
 
+    private const string DiscussionsName = "open discussions";
     private const string SettingsName = "project merge settings";
     private const string ConflictsName = "conflicts";
     private const int MaximumReads = 3;

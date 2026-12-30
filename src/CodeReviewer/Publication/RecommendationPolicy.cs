@@ -179,7 +179,7 @@ public static class RecommendationPolicy
 
     /// <summary>
     /// A missing pipeline is Inconclusive and not Pending, because nothing shows that one will ever start. When neither
-    /// the project's settings nor GitLab require CI, an optional pipeline is only reported.
+    /// the project's settings nor GitLab require CI, an optional pipeline does not count.
     /// </summary>
     private static void AddPipeline(RecommendationInput input, List<RecommendationReason> reasons)
     {
