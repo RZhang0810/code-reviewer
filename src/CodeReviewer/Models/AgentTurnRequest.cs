@@ -15,6 +15,9 @@ public sealed record AgentTurnRequest
     /// <summary>Starts an empty conversation and never continues it. Earlier sessions of the agent stay untouched.</summary>
     public bool NewSession { get; init; }
 
+    /// <summary>True when a second verifier judges critical cases independently. Only the console shows this.</summary>
+    public bool IsSecondOpinion { get; init; }
+
     /// <summary>Requested effort name, for example <c>xhigh</c>.</summary>
     public required string Effort { get; init; }
 

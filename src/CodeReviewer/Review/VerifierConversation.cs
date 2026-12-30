@@ -30,7 +30,7 @@ internal sealed class VerifierConversation(
             string prompt = index == 0
                 ? prompts.CreateInitial(batches[index])
                 : prompts.CreateBatch(batches[index], index + 1);
-            if (!await SendAsync(prompt, batches[index], cancellationToken))
+            if (!await SendAsync(prompt, batches[index], isAlternate, cancellationToken))
             {
                 return null;
             }
@@ -39,7 +39,7 @@ internal sealed class VerifierConversation(
         decisions.CheckDuplicateTargets();
         if (decisions.Undecided.Count > 0 || (!isAlternate && decisions.MetadataProblem is not null))
         {
-            await SendAsync(prompts.CreateCorrection(decisions), decisions.Undecided, cancellationToken);
+            await SendAsync(prompts.CreateCorrection(decisions), decisions.Undecided, isAlternate, cancellationToken);
             decisions.CheckDuplicateTargets();
         }
 
@@ -62,6 +62,7 @@ internal sealed class VerifierConversation(
     private async Task<bool> SendAsync(
         string prompt,
         IReadOnlyList<CandidateFinding> requested,
+        bool isAlternate,
         CancellationToken cancellationToken)
     {
         AgentTurnResult result = await turns.RunAsync(
@@ -70,7 +71,8 @@ internal sealed class VerifierConversation(
             AgentRole.Verifier,
             prompt,
             ReviewSchemas.Verifier,
-            cancellationToken);
+            cancellationToken,
+            isSecondOpinion: isAlternate);
         _lastResult = result;
         if (result.Status == AgentTurnStatus.InvalidOutput)
         {

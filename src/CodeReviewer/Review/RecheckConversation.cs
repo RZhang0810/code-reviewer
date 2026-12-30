@@ -24,10 +24,10 @@ internal sealed class RecheckConversation(
     /// <summary>Returns the valid results, which may not cover every issue, or null when there are none.</summary>
     public async Task<VerificationRecord?> RunAsync(bool isAlternate, CancellationToken cancellationToken)
     {
-        bool answered = await SendAsync(_prompts.CreateInitial(issues), cancellationToken);
+        bool answered = await SendAsync(_prompts.CreateInitial(issues), isAlternate, cancellationToken);
         if (answered && Undecided.Count > 0)
         {
-            await SendAsync(_prompts.CreateCorrection(DescribeProblems(), Undecided), cancellationToken);
+            await SendAsync(_prompts.CreateCorrection(DescribeProblems(), Undecided), isAlternate, cancellationToken);
         }
 
         return _results.Count == 0
@@ -55,7 +55,7 @@ internal sealed class RecheckConversation(
         _lastResult?.Effective);
 
     /// <summary>Returns false when the conversation cannot continue.</summary>
-    private async Task<bool> SendAsync(string prompt, CancellationToken cancellationToken)
+    private async Task<bool> SendAsync(string prompt, bool isAlternate, CancellationToken cancellationToken)
     {
         AgentTurnResult result = await turns.RunAsync(
             context,
@@ -63,7 +63,8 @@ internal sealed class RecheckConversation(
             AgentRole.Verifier,
             prompt,
             ReviewSchemas.Recheck,
-            cancellationToken);
+            cancellationToken,
+            isSecondOpinion: isAlternate);
         _lastResult = result;
         if (result.Succeeded)
         {

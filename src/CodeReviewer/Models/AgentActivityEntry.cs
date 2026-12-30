@@ -5,6 +5,7 @@ namespace CodeReviewer.Models;
 /// <param name="StartedAt">When the first turn for this work began to run. Null while it still waits.</param>
 /// <param name="FinishedAt">Set after the turn ended.</param>
 /// <param name="Problem">Sanitized reason of a failure.</param>
+/// <param name="IsSecondOpinion">True while a verifier judges only the critical cases that another one already judged.</param>
 internal sealed record AgentActivityEntry(
     long Sequence,
     Guid? JobId,
@@ -16,4 +17,5 @@ internal sealed record AgentActivityEntry(
     AgentActivityState State,
     DateTimeOffset? StartedAt,
     DateTimeOffset? FinishedAt,
-    string? Problem);
+    string? Problem,
+    bool IsSecondOpinion = false);

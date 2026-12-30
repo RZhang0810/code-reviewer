@@ -248,6 +248,10 @@ with their reasoning level. For the full evidence, ask the bot in that discussio
 | Not mergeable yet | CI, approvals, discussions or the draft state are still open. |
 | Mergeable | A complete full review of this commit exists and all checks pass. |
 
+A second verifier judges the critical cases again without knowing the first verdict, for example everything that was
+proposed as P0 or P1. When both confirm a problem, the higher priority counts. When they disagree on whether it is real,
+it stays an open question and prevents an approval.
+
 The merge verdict and the bot's approval have different thresholds. P0 and P1 findings block. P2 blocks only for a category in
 `blockingP2Categories`, and P3 is advisory. A review is **Partial** when a reviewer, a file, a verification or a
 required build is missing. Focused reviews and rechecks count only for their own scope. A project without a pipeline is

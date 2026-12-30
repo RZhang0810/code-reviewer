@@ -110,7 +110,7 @@ internal sealed class ActivityFeed(LogNames names)
             (ActivityKind kind, string text) = agent.State == AgentActivityState.Failed
                 ? (ActivityKind.Bad, $"{agent.Name} failed: {agent.Status}")
                 : (ActivityKind.Good, step.Name == ReviewSteps.Verify
-                    ? $"{agent.Name} finished verifying"
+                    ? agent.IsSecondOpinion ? $"{agent.Name} gave a second opinion" : $"{agent.Name} finished verifying"
                     : $"{agent.Name} finished, {agent.Status}");
             Add(current, kind, text, review.Project, review.Iid);
         }

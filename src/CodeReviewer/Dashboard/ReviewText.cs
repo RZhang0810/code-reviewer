@@ -25,6 +25,7 @@ internal static class ReviewText
         AgentActivityState.Working => DescribeWork(entry),
         AgentActivityState.Failed => entry.Problem ?? "failed",
         _ when result is not null => Widgets.Count(result.CandidateCount, "candidate"),
+        _ when entry.IsSecondOpinion => "gave a second opinion",
         _ => "done"
     };
 
@@ -64,7 +65,7 @@ internal static class ReviewText
         (AgentRole.Dispatcher, _) => "reading the request",
         (AgentRole.FinalCheck, _) => "doing the final check before the merge",
         (_, null) => "answering a question",
-        (AgentRole.Verifier, _) => "verifying",
+        (AgentRole.Verifier, _) => entry.IsSecondOpinion ? "giving a second opinion" : "verifying",
         _ => "reviewing"
     };
 }

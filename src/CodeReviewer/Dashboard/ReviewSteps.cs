@@ -119,14 +119,14 @@ internal sealed class ReviewSteps(
     {
         List<AgentLine> lines =
             [.. agents.Where(entry => entry.Role == AgentRole.Verifier).Select(entry => CreateLine(entry, null))];
-        bool isBusy = lines.Exists(line => line.State is AgentActivityState.Waiting or AgentActivityState.Working);
+        AgentLine? busy = lines.Find(line => line.State is AgentActivityState.Waiting or AgentActivityState.Working);
         ReviewStep step = Create(Verify, JobStage.Verifying) with { Agents = lines };
         return step.State switch
         {
             StepState.Working => step with
             {
-                Note = isBusy
-                    ? work
+                Note = busy is not null
+                    ? busy.IsSecondOpinion ? "second opinion on the critical cases" : work
                     : lines.Count > 0 && waitsForBuild ? "waiting for the build check" : string.Empty
             },
             StepState.Done => step with
@@ -166,7 +166,8 @@ internal sealed class ReviewSteps(
         entry.Effort,
         entry.State,
         ReviewText.Describe(entry, result),
-        entry.StartedAt is { } started ? (entry.FinishedAt ?? now) - started : null);
+        entry.StartedAt is { } started ? (entry.FinishedAt ?? now) - started : null,
+        entry.IsSecondOpinion);
 
     /// <summary>A failed build is a result, not a problem of the reviewer. The worst check decides.</summary>
     private static (StepState State, string Note) Describe(DiagnosticsReport report)

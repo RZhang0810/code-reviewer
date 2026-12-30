@@ -11,7 +11,8 @@ internal sealed class AgentTurns(IAgentRunner runner, ReviewerSettings settings,
         AgentRole role,
         string prompt,
         string schema,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool isSecondOpinion = false)
     {
         bool inDepth = context.Depth == ReviewDepth.InDepth;
         int minutes = inDepth ? settings.Limits.InDepthTurnMinutes : settings.Limits.GeneralTurnMinutes;
@@ -21,6 +22,7 @@ internal sealed class AgentTurns(IAgentRunner runner, ReviewerSettings settings,
             JobId = context.Job.Id,
             AgentKey = assignment.Agent,
             Role = role,
+            IsSecondOpinion = isSecondOpinion,
             Effort = inDepth ? assignment.InDepthEffort : assignment.GeneralEffort,
             Prompt = prompt,
             JsonSchema = schema,

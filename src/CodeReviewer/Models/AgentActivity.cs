@@ -28,8 +28,15 @@ internal sealed class AgentActivity(TimeProvider timeProvider)
             AgentActivityState.Waiting,
             null,
             null,
-            null),
-        (_, entry) => entry with { State = AgentActivityState.Waiting, FinishedAt = null, Problem = null });
+            null,
+            request.IsSecondOpinion),
+        (_, entry) => entry with
+        {
+            State = AgentActivityState.Waiting,
+            FinishedAt = null,
+            Problem = null,
+            IsSecondOpinion = request.IsSecondOpinion
+        });
 
     public void Start(AgentTurnRequest request)
     {
