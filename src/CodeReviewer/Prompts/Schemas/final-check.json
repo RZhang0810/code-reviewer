@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "clear": { "type": "boolean", "description": "True only when nothing speaks against merging now." },
+    "objection": {
+      "type": "string",
+      "enum": ["None", "WaitRequested", "DependsOnOther", "OpenQuestion", "UnfinishedTask", "Other"]
+    },
+    "noteId": { "type": ["integer", "null"], "description": "The comment behind the objection." },
+    "reason": { "type": ["string", "null"], "description": "One short sentence, or null." }
+  },
+  "required": ["clear", "objection", "noteId", "reason"]
+}

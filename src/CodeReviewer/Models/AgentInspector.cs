@@ -208,6 +208,7 @@ internal sealed class AgentInspector(
         return models.Dispatchers
             .Concat(models.Reviewers)
             .Concat(models.Verifiers)
+            .Concat(models.FinalCheckers)
             .Where(assignment => assignment.Agent == key)
             .SelectMany(assignment => new[] { assignment.GeneralEffort, assignment.InDepthEffort })
             .Distinct(StringComparer.OrdinalIgnoreCase)

@@ -32,6 +32,9 @@ public sealed record ReviewOutcome
 
     /// <summary>Absent on historical advisory reviews, which must never trigger an approval on upgrade.</summary>
     public bool AutoApprovalEnabled { get; init; }
+
+    /// <summary>Absent on reviews from before automatic merging, which must never lead to a merge on upgrade.</summary>
+    public bool AutoMergeEnabled { get; init; }
     public required MetadataAssessment Metadata { get; init; }
 
     /// <summary>Questions that verification could not settle. An uncertain potential blocker prevents Ready.</summary>

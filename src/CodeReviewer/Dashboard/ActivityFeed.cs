@@ -5,8 +5,8 @@ using CodeReviewer.Tunnel;
 namespace CodeReviewer.Dashboard;
 
 /// <summary>
-/// Tells in short sentences what happened, by comparing each reading with the one before. Warnings and errors come from
-/// the log. Everything else stays in the full log.
+/// Tells in short sentences what happened, by comparing each reading with the one before. Merges, warnings and errors
+/// come from the log. Everything else stays in the full log.
 /// </summary>
 internal sealed class ActivityFeed(LogNames names)
 {
@@ -146,11 +146,14 @@ internal sealed class ActivityFeed(LogNames names)
 
     /// <summary>The failure of an agent is left out, because its result is already an event.</summary>
     private IEnumerable<ActivityEvent> ReadProblems(IReadOnlyList<LogLine> log) => log
-        .Where(line => line.Level >= LogLevel.Warning && line.Event != LogEvents.AgentTurnFailed)
+        .Where(line => line.Event == LogEvents.Merged || line.Event == LogEvents.MergeStatus
+            || (line.Level >= LogLevel.Warning && line.Event != LogEvents.AgentTurnFailed))
         .Select(line =>
         {
             (string? project, long? iid, string text) = names.Split(line.Text);
-            ActivityKind kind = line.Level == LogLevel.Warning ? ActivityKind.Caution : ActivityKind.Bad;
+            ActivityKind kind = line.Event == LogEvents.Merged
+                ? ActivityKind.Good
+                : line.Level <= LogLevel.Warning ? ActivityKind.Caution : ActivityKind.Bad;
             return new ActivityEvent(line.Time, kind, project, iid, text);
         });
 

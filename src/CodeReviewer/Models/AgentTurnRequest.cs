@@ -12,6 +12,9 @@ public sealed record AgentTurnRequest
     public required string AgentKey { get; init; }
     public required AgentRole Role { get; init; }
 
+    /// <summary>Starts an empty conversation and never continues it. Earlier sessions of the agent stay untouched.</summary>
+    public bool NewSession { get; init; }
+
     /// <summary>Requested effort name, for example <c>xhigh</c>.</summary>
     public required string Effort { get; init; }
 

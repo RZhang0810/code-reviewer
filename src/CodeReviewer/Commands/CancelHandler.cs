@@ -1,3 +1,4 @@
+using CodeReviewer.Merging;
 using CodeReviewer.Persistence;
 using CodeReviewer.Publication;
 using CodeReviewer.Recovery;
@@ -5,11 +6,14 @@ using CodeReviewer.Secrets;
 
 namespace CodeReviewer.Commands;
 
-/// <summary>Stops the active review of a merge request. Any authorized requester may do this.</summary>
+/// <summary>
+/// Stops the active review of a merge request, or the automatic merge after it. Any authorized requester may do this.
+/// </summary>
 internal sealed class CancelHandler(
     IJobStore jobs,
     ActiveJobs activeJobs,
     IReviewPublisher publisher,
+    MergeCoordinator merges,
     ISecretRedactor redactor,
     ILogger<CancelHandler> logger)
 {
@@ -21,6 +25,16 @@ internal sealed class CancelHandler(
         ReviewJob? job = active is not null && active.NoteId < context.Note.Id
             ? await jobs.RequestCancelAsync(context.Key, "Cancelled by a comment.", cancellationToken)
             : null;
+        if (job is null && await merges.CancelAsync(context.Project, context.Key, context.Note.Id, cancellationToken))
+        {
+            string review = ReplyText.Command(context.Project, "fresh");
+            await ReplyAsync(
+                context,
+                $"I will not merge this commit automatically. My approval stays. {review} starts a new review, which can lead to a merge again.",
+                cancellationToken);
+            return "Cancelled the automatic merge.";
+        }
+
         if (job is null)
         {
             await ReplyAsync(context, await DescribeIdleAsync(context, cancellationToken), cancellationToken);
@@ -33,10 +47,10 @@ internal sealed class CancelHandler(
             await ShowCancelledAsync(context, job, cancellationToken);
         }
 
-        string review = ReplyText.Describe(job.Request);
+        string request = ReplyText.Describe(job.Request);
         string reply = job.State == JobState.Cancelled
-            ? $"I cancelled the {review} before it started."
-            : $"I am stopping the {review}. {ReplyText.Command(context.Project, "status")} shows when it has ended.";
+            ? $"I cancelled the {request} before it started."
+            : $"I am stopping the {request}. {ReplyText.Command(context.Project, "status")} shows when it has ended.";
         await ReplyAsync(context, reply, cancellationToken);
         return $"Cancelled review {job.Id:N}.";
     }

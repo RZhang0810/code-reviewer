@@ -52,6 +52,8 @@
       "signingTokenRef": "web-app-signing-token",
       "authentication": "Signed",
       "autoApprove": true,
+      "autoMerge": false,
+      "deleteSourceBranch": true,
       "requireBuild": true,
       "blockingP2Categories": {
         "security": "The project's security policy requires a fix before merging."

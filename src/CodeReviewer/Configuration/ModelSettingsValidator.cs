@@ -20,6 +20,7 @@ internal sealed class ModelSettingsValidator(ModelSettings models)
         ValidateAssignments("models.dispatchers", models.Dispatchers);
         ValidateAssignments("models.reviewers", models.Reviewers);
         ValidateAssignments("models.verifiers", models.Verifiers);
+        ValidateAssignments("models.finalCheckers", models.FinalCheckers);
 
         if (models.Dispatchers.Count == 0)
         {
@@ -34,6 +35,11 @@ internal sealed class ModelSettingsValidator(ModelSettings models)
         if (models.Verifiers.Count < MinimumVerifiers)
         {
             Add("models.verifiers", $"Assign at least {MinimumVerifiers} agents, because the primary verifier alternates.");
+        }
+
+        if (models.FinalCheckers.Count == 0)
+        {
+            Add("models.finalCheckers", "Assign at least one agent for the final check before a merge.");
         }
 
         return _problems;

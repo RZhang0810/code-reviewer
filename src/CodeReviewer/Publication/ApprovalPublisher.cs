@@ -17,6 +17,8 @@ internal sealed class ApprovalPublisher(
     TimeProvider time,
     ILogger<ApprovalPublisher> logger)
 {
+    public const string ApprovedStatus = "✅ Approved";
+
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
 
     public async Task<(string Status, bool Changed)> ReconcileAsync(
@@ -119,7 +121,7 @@ internal sealed class ApprovalPublisher(
                 await store.SaveAsync(key, project.Bot.UserId, saved with { State = ApprovalState.Approved }, cancellationToken);
             }
 
-            return (facts.Snapshot.Revision is null ? "Revision unavailable" : "✅ Approved", false);
+            return (facts.Snapshot.Revision is null ? "Revision unavailable" : ApprovedStatus, false);
         }
 
         if (saved.State == ApprovalState.WithdrawalFailed)
@@ -180,6 +182,6 @@ internal sealed class ApprovalPublisher(
         await store.SaveAsync(key, project.Bot.UserId, applied, cancellationToken);
         logger.LogInformation("{Project} !{Iid}: bot approval {State} for {Commit}.",
             project.Alias, key.Iid, applied.State, applied.Revision.ShortHead);
-        return (approve ? "✅ Approved" : "Approval withdrawn", true);
+        return (approve ? ApprovedStatus : "Approval withdrawn", true);
     }
 }

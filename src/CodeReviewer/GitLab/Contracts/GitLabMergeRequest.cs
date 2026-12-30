@@ -19,6 +19,13 @@ public sealed record GitLabMergeRequest
     public bool? BlockingDiscussionsResolved { get; init; }
     public required string WebUrl { get; init; }
     public GitLabUser? Author { get; init; }
+
+    /// <summary>What the token's own user may do. Null when GitLab does not report it.</summary>
+    public GitLabMergePermission? User { get; init; }
+
+    /// <summary>Who merged it. Null while it is open.</summary>
+    public GitLabUser? MergeUser { get; init; }
+    public IReadOnlyList<string>? Labels { get; init; }
     public GitLabPipeline? HeadPipeline { get; init; }
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; init; }

@@ -5,6 +5,7 @@ using CodeReviewer.Dashboard;
 using CodeReviewer.Diagnostics;
 using CodeReviewer.GitLab;
 using CodeReviewer.Menu;
+using CodeReviewer.Merging;
 using CodeReviewer.Models;
 using CodeReviewer.Persistence;
 using CodeReviewer.Publication;
@@ -36,6 +37,7 @@ internal static class ReviewerServices
         services.AddReview();
         services.AddPublication();
         services.AddRecovery();
+        services.AddMerging();
         AddConsole(services);
         return services;
     }

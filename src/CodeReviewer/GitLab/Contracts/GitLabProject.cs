@@ -11,4 +11,10 @@ public sealed record GitLabProject
     /// <summary>Null when GitLab does not return it.</summary>
     public bool? AllowMergeOnSkippedPipeline { get; init; }
     public bool Archived { get; init; }
+
+    /// <summary><c>never</c>, <c>always</c>, <c>default_on</c> or <c>default_off</c>.</summary>
+    public string? SquashOption { get; init; }
+
+    /// <summary>Null on GitLab editions without merge trains.</summary>
+    public bool? MergeTrainsEnabled { get; init; }
 }

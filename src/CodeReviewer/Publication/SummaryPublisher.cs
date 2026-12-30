@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using CodeReviewer.GitLab;
 using CodeReviewer.GitLab.Contracts;
+using CodeReviewer.Merging;
 using CodeReviewer.Persistence;
 
 namespace CodeReviewer.Publication;
@@ -17,6 +18,9 @@ internal sealed class SummaryPublisher(
     ITrackingStore tracking,
     MergeRequestSnapshotReader snapshots,
     ApprovalPublisher approvals,
+    ApprovalStore approvalStore,
+    MergeStatusBoard merges,
+    MergeQueue mergeQueue,
     SummaryRenderer renderer,
     NoteDelivery delivery,
     MergeRequestLocks locks,
@@ -42,11 +46,27 @@ internal sealed class SummaryPublisher(
         await DeliverAsync(project, job.MergeRequest, model, cancellationToken);
     }
 
-    /// <summary>Does nothing when no summary was ever attempted for the merge request.</summary>
-    public async Task RefreshAsync(
+    /// <summary>
+    /// Reads what decides about a merge, without writing to GitLab. The caller holds the lock of the merge request.
+    /// </summary>
+    public async Task<MergeInput> ReadMergeInputAsync(
         ProjectContext project,
         MergeRequestKey mergeRequest,
         CancellationToken cancellationToken)
+    {
+        MergeRequestFacts facts = await ReadFactsAsync(project, mergeRequest, cancellationToken);
+        SummaryModel model = await LoadAsync(project, mergeRequest, facts, null, null, cancellationToken);
+        ApprovalRecord? approval = await approvalStore.GetAsync(mergeRequest, project.Bot.UserId, cancellationToken);
+        return new MergeInput(facts, model.Approval, approval, model.ActiveJob);
+    }
+
+    /// <summary>Does nothing when no summary was ever attempted for the merge request.</summary>
+    /// <param name="considerMerge">False when the merge itself asks for the refresh, which would never end otherwise.</param>
+    public async Task RefreshAsync(
+        ProjectContext project,
+        MergeRequestKey mergeRequest,
+        CancellationToken cancellationToken,
+        bool considerMerge = true)
     {
         using IDisposable writing = await locks.AcquireAsync(mergeRequest, cancellationToken);
         PublicationIntent? intent = await publications.GetAsync(mergeRequest, Key, cancellationToken);
@@ -77,6 +97,10 @@ internal sealed class SummaryPublisher(
         }
 
         await DeliverAsync(project, mergeRequest, model with { ApprovalStatus = status }, cancellationToken);
+        if (considerMerge && project.Settings.AutoMerge && status == ApprovalPublisher.ApprovedStatus)
+        {
+            mergeQueue.Add(mergeRequest);
+        }
     }
 
     /// <summary>Publishes a final result after it confirmed that the reviewed revision is still current.</summary>
@@ -142,6 +166,7 @@ internal sealed class SummaryPublisher(
             ApprovalStatus = project.Settings.AutoApprove
                 ? approval.Hold ?? "Approval pending"
                 : "Automatic approval disabled",
+            Merge = DescribeMerge(project, mergeRequest, facts),
             Recommendation = RecommendationPolicy.Evaluate(input with
             {
                 Findings = [.. findings.Where(finding => !resolved.Contains(finding.IssueId))]
@@ -160,6 +185,17 @@ internal sealed class SummaryPublisher(
                 : Math.Max(0, (int)(time.GetUtcNow() - (active.StartedAt ?? active.CreatedAt)).TotalMinutes),
             LastUnsuccessfulJob = unsuccessful
         };
+    }
+
+    /// <summary>GitLab itself says who merged, so this stays true after a restart or a lost response.</summary>
+    private MergeStatus? DescribeMerge(ProjectContext project, MergeRequestKey mergeRequest, MergeRequestFacts facts)
+    {
+        if (!facts.Snapshot.IsOpen)
+        {
+            return facts.MergeRequest.MergeUser?.Id == project.Bot.UserId ? new MergeStatus("merged by this bot") : null;
+        }
+
+        return project.Settings.AutoMerge ? merges.Find(mergeRequest, facts.Snapshot.Revision) : null;
     }
 
     /// <summary>

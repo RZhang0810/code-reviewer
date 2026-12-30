@@ -115,6 +115,11 @@ internal sealed partial class ProjectSettingsValidator(ReviewerSettings settings
             Add(project, "ci", $"Use one of: {string.Join(", ", Enum.GetNames<CiPolicy>())}.");
         }
 
+        if (project is { AutoMerge: true, AutoApprove: false })
+        {
+            Add(project, "autoMerge", "The bot merges only what it approved. Turn on autoApprove too, or turn off autoMerge.");
+        }
+
         if (project.TextAlias is string alias && !IsMention(alias))
         {
             Add(project, "textAlias", "Use one word without spaces, such as @reviewer, or remove the setting.");

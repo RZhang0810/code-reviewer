@@ -1,3 +1,5 @@
+using CodeReviewer.Merging;
+
 namespace CodeReviewer.Publication;
 
 /// <summary>Everything the summary shows. The same model always renders to the same text.</summary>
@@ -8,6 +10,9 @@ internal sealed record SummaryModel
     public required Recommendation Recommendation { get; init; }
     public required ApprovalDecision Approval { get; init; }
     public required string ApprovalStatus { get; init; }
+
+    /// <summary>State of the automatic merge, or null when there is nothing to say.</summary>
+    public MergeStatus? Merge { get; init; }
 
     /// <summary>The full review to show, or null when none has finished.</summary>
     public required ReviewOutcome? Full { get; init; }

@@ -13,6 +13,9 @@ internal sealed class GitLabChecks(
 {
     private const string WorkingAlertStatus = "executable";
 
+    /// <summary>GitLab's Developer role, the lowest one that can merge. Protected branches often need Maintainer (40).</summary>
+    private const int DeveloperAccessLevel = 30;
+
     public async Task CheckAsync(DoctorReport report, CancellationToken cancellationToken)
     {
         foreach (ProjectSettings disabled in settings.Projects.Where(project => !project.Enabled))
@@ -32,6 +35,45 @@ internal sealed class GitLabChecks(
             string ci = project.Ci == CiPolicy.Required ? "CI required" : "CI not required";
             report.Ok($"project {project.Alias}", $"Bot @{state.Bot?.Username} in {state.PathWithNamespace}, {ci}.");
             await CheckWebhookAsync(report, project, cancellationToken);
+            if (project.Settings.AutoMerge)
+            {
+                await CheckMergingAsync(report, project, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>Only a merge request shows whether the bot may merge into its target branch, so this finds the general limits.</summary>
+    private async Task CheckMergingAsync(DoctorReport report, ProjectContext project, CancellationToken cancellationToken)
+    {
+        string subject = $"merging {project.Alias}";
+        try
+        {
+            IGitLabClient client = clients.Create(project);
+            GitLabProject settings = await client.GetProjectAsync(cancellationToken);
+            GitLabMember? bot = await client.GetMemberAsync(project.Bot.UserId, cancellationToken);
+            string? problem = settings switch
+            {
+                { SquashOption: null or "" or "never" } => "The project does not allow squashing, so the bot never merges here.",
+                { MergeTrainsEnabled: true } => "The project uses merge trains, so the bot never merges here.",
+                _ when bot is null || bot.AccessLevel < DeveloperAccessLevel =>
+                    $"The bot has access level {bot?.AccessLevel ?? 0}. Merging needs at least Developer ({DeveloperAccessLevel}).",
+                _ => null
+            };
+            if (problem is not null)
+            {
+                report.Warn(subject, problem);
+                return;
+            }
+
+            string branch = project.Settings.DeleteSourceBranch ? "deletes" : "keeps";
+            report.Ok(
+                subject,
+                $"The bot squashes and merges what it approved and {branch} the source branch. Its access level is "
+                + $"{bot!.AccessLevel}. A protected target branch can need a higher one.");
+        }
+        catch (GitLabException exception)
+        {
+            report.Warn(subject, $"The project's merge settings could not be read. {exception.Message}");
         }
     }
 

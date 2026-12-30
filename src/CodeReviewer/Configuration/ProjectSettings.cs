@@ -31,6 +31,12 @@ public sealed class ProjectSettings
     /// <summary>Approve a clean, fully reviewed revision when the other merge checks pass.</summary>
     public bool AutoApprove { get; set; } = true;
 
+    /// <summary>Squash and merge a revision that the bot approved, after a final check of the merge request.</summary>
+    public bool AutoMerge { get; set; }
+
+    /// <summary>Delete the source branch with an automatic merge. GitLab keeps protected branches.</summary>
+    public bool DeleteSourceBranch { get; set; } = true;
+
     /// <summary>When true, the bot resolves its own threads after a recheck confirms the fix.</summary>
     public bool ResolveVerifiedFixes { get; set; }
 

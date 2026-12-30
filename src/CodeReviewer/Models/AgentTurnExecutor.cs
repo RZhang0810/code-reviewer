@@ -49,7 +49,7 @@ internal sealed class AgentTurnExecutor(
         await File.WriteAllTextAsync(turn.SchemaFile, schema, cancellationToken);
 
         // A fresh request can retire the session at any time before this turn starts, so look it up last.
-        AgentSession? session = await sessions.GetActiveAsync(key, cancellationToken);
+        AgentSession? session = request.NewSession ? null : await sessions.GetActiveAsync(key, cancellationToken);
         AgentInvocation invocation = new()
         {
             Agent = agent,
@@ -81,7 +81,7 @@ internal sealed class AgentTurnExecutor(
         }
 
         AgentEventReader reader = adapter.CreateReader();
-        using TurnMonitor monitor = new(reader, sessions, key, invocation, logger, cancellationToken);
+        using TurnMonitor monitor = new(reader, request.NewSession ? null : sessions, key, invocation, logger, cancellationToken);
         ProcessRequest process = CreateProcess(adapter, invocation, timeout, monitor);
         logger.LogInformation(
             "{Agent} {Role} turn started for {MergeRequest} in a {SessionKind} session with effort {Effort}.",

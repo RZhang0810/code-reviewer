@@ -28,7 +28,7 @@ internal static class ReplyText
         | {Command(project, "fresh")} | Start new sessions and review again. Can be followed by any review command |
         | {Command(project, "<question>")} | Answer a question about this merge request |
         | {Command(project, "status")} | Show the progress or the last result |
-        | {Command(project, "cancel")} | Stop the active review |
+        | {Command(project, "cancel")} | Stop the active review{(project.Settings.AutoMerge ? " or the automatic merge" : string.Empty)} |
 
         You can add {GitLabMarkdown.InlineCode("in-depth")} to a focused, incremental or recheck request.
         """;

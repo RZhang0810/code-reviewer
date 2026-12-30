@@ -6,7 +6,7 @@ namespace CodeReviewer.GitLab;
 /// GitLab operations for one configured project. Every URL is built from trusted configuration. List methods follow
 /// pagination to the end. Reads retry transient failures with bounded backoff and respect rate limits. Writes are
 /// sent once: an unclear result throws <see cref="GitLabFailure.Ambiguous"/>. There is deliberately no method to
-/// merge, push, edit a merge request or change project settings.
+/// push, edit a merge request or change project settings.
 /// </summary>
 public interface IGitLabClient
 {
@@ -82,6 +82,16 @@ public interface IGitLabClient
 
     /// <summary>Withdraw only the authenticated bot's own approval.</summary>
     Task UnapproveAsync(long iid, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Merges now and always squashes. GitLab refuses when <paramref name="headSha"/> is not the current head. Only
+    /// <see cref="Merging.MergeCoordinator"/> may call this, after its checks.
+    /// </summary>
+    Task<GitLabMergeRequest> MergeAsync(
+        long iid,
+        string headSha,
+        bool deleteSourceBranch,
+        CancellationToken cancellationToken);
 
     /// <summary>Lists pipelines GitLab associates with the merge request, newest first.</summary>
     Task<IReadOnlyList<GitLabPipeline>> ListPipelinesAsync(long iid, CancellationToken cancellationToken);

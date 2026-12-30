@@ -9,7 +9,7 @@ namespace CodeReviewer.Models;
 internal sealed class TurnMonitor : IDisposable
 {
     private readonly AgentEventReader _reader;
-    private readonly ISessionStore _sessions;
+    private readonly ISessionStore? _sessions;
     private readonly SessionKey _key;
     private readonly AgentInvocation _invocation;
     private readonly ILogger _logger;
@@ -21,9 +21,10 @@ internal sealed class TurnMonitor : IDisposable
     private Task _saving = Task.CompletedTask;
     private Task _stopping = Task.CompletedTask;
 
+    /// <param name="sessions">Null for a conversation that is never continued, so its ID is not saved.</param>
     public TurnMonitor(
         AgentEventReader reader,
-        ISessionStore sessions,
+        ISessionStore? sessions,
         SessionKey key,
         AgentInvocation invocation,
         ILogger logger,
@@ -106,14 +107,17 @@ internal sealed class TurnMonitor : IDisposable
         // The save runs elsewhere because this callback must not block the output loop. It ignores cancellation: the
         // native session exists from now on, so its ID must survive a cancelled turn.
         _expectedSessionId = reported;
-        _saving = Task.Run(() => SaveAsync(reported));
+        if (_sessions is not null)
+        {
+            _saving = Task.Run(() => SaveAsync(_sessions, reported));
+        }
     }
 
-    private async Task SaveAsync(string sessionId)
+    private async Task SaveAsync(ISessionStore sessions, string sessionId)
     {
         try
         {
-            await _sessions.CreateAsync(
+            await sessions.CreateAsync(
                 _key,
                 _invocation.Agent.Settings.Cli,
                 sessionId,

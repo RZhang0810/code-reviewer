@@ -5,7 +5,8 @@ review the same commit independently, a separate verifier checks every finding a
 publishes confirmed findings as discussions and keeps one summary note current.
 
 The bot approves a clean, fully reviewed revision in GitLab by default. Set `"autoApprove": false` on a project to
-keep reviews advisory. The application never merges, pushes, edits the MR title or description, or changes project settings.
+keep reviews advisory. With `"autoMerge": true` it also squashes and merges what it approved, after a final check. The
+application never pushes, edits the MR title or description, or changes project settings.
 
 > **Agents run with your Windows account's full access and read untrusted merge request content.** Read
 > [Risks of full access](#risks-of-full-access) before you run it.
@@ -81,6 +82,8 @@ error, and a list in the file replaces the default list. Restart the reviewer af
 | `projects[].routeKey` | Extra path segment for this project's webhook: `/webhooks/gitlab/<routeKey>`. |
 | `projects[].requireBuild` | A skipped .NET build makes a review partial. |
 | `projects[].autoApprove` | Submit and manage the bot's own GitLab approval after a clean full review. On by default, including for existing projects. |
+| `projects[].autoMerge` | Squash and merge a revision that the bot approved. Off by default, needs `autoApprove`. See [Automatic merge](#automatic-merge). |
+| `projects[].deleteSourceBranch` | Delete the source branch with an automatic merge. On by default. Turn it off when you merge from long-lived branches. GitLab keeps protected branches. |
 | `projects[].blockingP2Categories` | Map each blocking P2 category to its policy reason. Valid names are `correctness`, `regression`, `data-integrity`, `error-handling`, `concurrency`, `performance`, `security`, `compatibility`, `recovery`, `transactions`, `missing-coverage` and `convention`. |
 | `projects[].resolveVerifiedFixes` | The bot resolves its own threads after a recheck confirms the fix. Off by default. |
 
@@ -89,7 +92,8 @@ error, and a list in the file replaces the default list. Restart the reviewer af
 1. **Project access token** (Settings > Access tokens): select the scopes `api` and `read_repository`. Use the lowest
    role that works. Reporter can read and comment, Developer is needed for `resolveVerifiedFixes`, and only Maintainer
    lets `doctor` read the state of the webhook. Automatic approval requires an
-   [eligible approver](https://docs.gitlab.com/api/merge_request_approvals/#approve-merge-request).
+   [eligible approver](https://docs.gitlab.com/api/merge_request_approvals/#approve-merge-request). Automatic merging
+   requires a role that may merge into the target branch, which is often Maintainer for a protected branch.
    GitLab creates one bot user for each token. Its username is what
    you mention.
 2. **Webhook** (Settings > Webhooks): enter the URL that `projects add` prints, such as
@@ -167,7 +171,7 @@ Start a new merge request comment with the bot's mention. `@bot` stands for the 
 | `@bot fresh focus <area>` | New agent sessions, then a focused review |
 | `@bot <question>` | Answers in the same discussion |
 | `@bot status`, `@bot help` | Shows the progress or the commands |
-| `@bot cancel` | Stops the active review |
+| `@bot cancel` | Stops the active review, or the automatic merge after it |
 
 Only the configured users with the minimum role are accepted. Edited comments, quotes and code blocks are ignored. Each
 merge request has one active review. A pending question does not hold up a later `@bot cancel` or `@bot status`.
@@ -200,6 +204,28 @@ After correcting a permissions problem, use `@bot fresh` to request another full
 
 On upgrade, the reviewer adds local SQLite tables for recheck batches and bot approvals. Old advisory results never
 trigger approval. Use `@bot fresh` to review an unchanged revision under the new rules.
+
+## Automatic merge
+
+With `autoMerge`, the bot merges after its own approval, without another comment. **If the project requires no approvals in
+GitLab, nobody else has to look at the change.** Require at least one approval there when a person should decide.
+
+1. **Fixed checks.** The bot's approval belongs to the current commit and no review is running. The merge request is open,
+   not a draft and has no conflicts. All threads are resolved, also when the project does not require it. The pipeline
+   passed, or there is none and `ci` is `NotRequired`. Required approvals exist, and GitLab reports `mergeable`.
+2. **Final check.** An agent from `models.finalCheckers` reads the title, description, labels and comments in a new session.
+   It sees no code. It looks for something that speaks against merging now, such as "not before Friday", another merge
+   request that must come first, or an unanswered question. It can only stop the merge.
+3. **Fixed checks again.** When a commit, comment, label or anything else changed in the meantime, step 2 starts over.
+   Otherwise GitLab merges exactly the approved commit. It is always squashed.
+
+The summary shows why a merge waits, for example "merge on hold: 2 threads are open". The bot looks again with every
+refresh, and repeats a final check only after a change, after 6 hours for an objection, or after 30 minutes for a failure.
+
+`@bot cancel` stops the merge of the reviewed commit and leaves the approval in place. A new review can lead to a merge
+again. Reviews from before `autoMerge` was turned on never lead to a merge. Use `@bot fresh` to review them again.
+
+The bot does not merge in projects that forbid squashing or use merge trains. `doctor` reports both.
 
 ## What the summary means
 
@@ -342,6 +368,9 @@ checkout so that hooks, plugins and settings from the repository are not loaded,
 and publishes only through its own code. These measures reduce the risk. They do not isolate your computer. Allow only
 people you trust to request reviews, and do not request one for a merge request whose content you would not open on this
 computer. A separate Windows account or computer gives real isolation.
+
+With `autoMerge`, text in a merge request that misleads the reviewers could also get a bad change merged. The fixed checks
+do not judge code. Require an approval by a person in GitLab for projects where that matters.
 
 ## Troubleshooting
 

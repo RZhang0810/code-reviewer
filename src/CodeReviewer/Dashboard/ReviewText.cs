@@ -62,6 +62,7 @@ internal static class ReviewText
     private static string DescribeWork(AgentActivityEntry entry) => (entry.Role, entry.JobId) switch
     {
         (AgentRole.Dispatcher, _) => "reading the request",
+        (AgentRole.FinalCheck, _) => "doing the final check before the merge",
         (_, null) => "answering a question",
         (AgentRole.Verifier, _) => "verifying",
         _ => "reviewing"

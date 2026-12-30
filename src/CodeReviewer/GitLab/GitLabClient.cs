@@ -288,6 +288,17 @@ internal sealed class GitLabClient(
             GitLabRequest.Post($"projects/{ProjectId}/merge_requests/{iid}/unapprove", new { }),
             cancellationToken);
 
+    public Task<GitLabMergeRequest> MergeAsync(
+        long iid,
+        string headSha,
+        bool deleteSourceBranch,
+        CancellationToken cancellationToken) =>
+        _api.SendAsync<GitLabMergeRequest>(
+            GitLabRequest.Put(
+                $"projects/{ProjectId}/merge_requests/{iid}/merge",
+                new { Sha = headSha, Squash = true, ShouldRemoveSourceBranch = deleteSourceBranch }),
+            cancellationToken);
+
     public async Task<IReadOnlyList<GitLabPipeline>> ListPipelinesAsync(long iid, CancellationToken cancellationToken)
     {
         List<GitLabPipeline> pipelines = await _api.ListAsync<GitLabPipeline>(

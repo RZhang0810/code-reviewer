@@ -29,6 +29,13 @@ public sealed class ModelSettings
         new() { Agent = "opus", GeneralEffort = "xhigh", InDepthEffort = "xhigh" }
     ];
 
+    /// <summary>Tried in order for the final check before a merge. They see no code.</summary>
+    public List<AgentAssignment> FinalCheckers { get; set; } =
+    [
+        new() { Agent = "opus", GeneralEffort = "high", InDepthEffort = "high" },
+        new() { Agent = "astra", GeneralEffort = "high", InDepthEffort = "high" }
+    ];
+
     private static Dictionary<string, AgentSettings> CreateDefaultAgents() => new()
     {
         ["haiku"] = new()

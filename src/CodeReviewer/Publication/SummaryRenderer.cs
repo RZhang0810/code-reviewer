@@ -112,6 +112,13 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
         }
 
         string suffix = status.Length == 0 ? string.Empty : $" · {text.Inline(status, 120)}";
+        bool showsMerge = !model.Snapshot.IsOpen || status == ApprovalPublisher.ApprovedStatus;
+        if (showsMerge && model.Merge is { } merge)
+        {
+            // The whole text is the link, so a comment behind a hold is one click away.
+            suffix += $" · {GitLabLinks.Format(text.Inline(merge.Text), merge.NoteId is long note ? model.Links.Note(note) : null)}";
+        }
+
         page.Block($"**{verdict}** · {model.Links.FormatCommit(latest.Revision.HeadSha)} · 0 open findings{suffix}");
     }
 

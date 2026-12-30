@@ -44,6 +44,8 @@ internal sealed class OutcomeBuilder(TimeProvider time)
             Rechecks = rechecks,
             RecheckVerifications = verifications,
             AutoApprovalEnabled = context.Scope == ReviewScopeKind.Full && context.Project.Settings.AutoApprove,
+            AutoMergeEnabled = context.Scope == ReviewScopeKind.Full
+                && context.Project.Settings is { AutoApprove: true, AutoMerge: true },
             Metadata = verification.Metadata,
             Uncertainties = uncertainties
         };

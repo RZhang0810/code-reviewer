@@ -1,7 +1,8 @@
 namespace CodeReviewer.Publication;
 
 /// <summary>A clean review can wait for GitLab. A changed or incomplete review invalidates an earlier approval.</summary>
-internal sealed record ApprovalDecision(Guid? JobId, string? Hold, bool Invalidated = false)
+/// <param name="MergeEnabled">True when automatic merging was already on during the review.</param>
+internal sealed record ApprovalDecision(Guid? JobId, string? Hold, bool Invalidated = false, bool MergeEnabled = false)
 {
     public static ApprovalDecision Evaluate(RecommendationInput input)
     {
@@ -71,10 +72,10 @@ internal sealed record ApprovalDecision(Guid? JobId, string? Hold, bool Invalida
                     && input.CiPolicy == CiPolicy.Required && snapshot.Ci.State == CiState.Pending
                     ? "⏳ Awaiting pipeline"
                     : checks.Reasons[0].Text;
-                return new(outcome.JobId, reason);
+                return new(outcome.JobId, reason, MergeEnabled: outcome.AutoMergeEnabled);
             }
 
-            return new(outcome.JobId, null);
+            return new(outcome.JobId, null, MergeEnabled: outcome.AutoMergeEnabled);
         }
 
         return new(null, "Full review required");
