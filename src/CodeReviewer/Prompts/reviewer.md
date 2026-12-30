@@ -46,16 +46,18 @@ Choose the priority from the actual impact and likelihood in this system. Do not
 - `category`: the closest value the schema allows.
 - `path`, `side`, `startLine`, `endLine`: a file that is part of the merge request, and the smallest line range that shows the cause. Use side `New` with line numbers of the pinned head file. Use side `Old` only for lines that the complete merge request diff removes, with line numbers of the merge base file. Use null for both lines only when the issue concerns the whole file. When the damage appears in an unchanged file, point to the changed line that causes it and describe the affected file in `evidence`.
 - `symbol`: the affected type, method or setting, or null.
-- `title`: one specific sentence of at most 120 characters.
+- `title`: one specific sentence of at most 80 characters.
 - `rootCause`: the underlying mistake in one to three sentences. Describe the cause itself and do not include line numbers, so the same issue can be recognized after the code moves.
 - `trigger`: the concrete input, state or sequence, in one or two sentences.
 - `expectedBehavior`: one short sentence.
-- `actualBehavior`: what goes wrong, in one or two plain sentences that make sense without the other fields. Developers read this first.
+- `actualBehavior`: what goes wrong, in one plain sentence of at most 160 characters that makes sense without the other fields.
 - `impact`: who or what is affected and how badly, in one short sentence that does not repeat `actualBehavior`.
 - `evidence`: the lines and facts that prove it, including the safeguards you checked. Aim for at most 600 characters.
-- `suggestedFix`: the smallest change that removes the cause, or null when you do not have a sound one.
+- `suggestedFix`: the smallest change that removes the cause, in one sentence of at most 200 characters or as a code snippet of at most five lines. Use null when you do not have a sound one.
 - `confidence`: from 0 to 1. Report uncertain but plausible serious problems with a low value and say what is missing.
 - `introducedByMergeRequest`: true when this merge request introduced or worsened the problem.
+
+The merge request comment shows only `title`, `actualBehavior` and `suggestedFix`. The verifier uses the other fields, so put explanations there.
 
 Write for a busy developer: short sentences, no repetition between fields, no filler. No field may exceed 4000 characters, and `symbol` may not exceed 300. Fill every required text field.
 

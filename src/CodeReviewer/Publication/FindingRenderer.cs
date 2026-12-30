@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CodeReviewer.Review;
 
 namespace CodeReviewer.Publication;
 
@@ -7,46 +8,41 @@ internal sealed partial class FindingRenderer(PublicText text)
 {
     private const int DefaultFieldLength = 4000;
 
-    /// <summary>Longer explanations are folded, so a thread stays short.</summary>
-    private const int ShortTextLength = 400;
-
-    /// <summary>Evidence can combine the original evidence, new evidence after a dismissal and the verifier's reason.</summary>
-    private const int ReplyEvidenceLength = 16_000;
-
     /// <summary>Room for tabs, which are published as four spaces.</summary>
     private const int MaximumCodeLength = DefaultFieldLength * 4;
 
     /// <summary>
-    /// Text of a finding's own thread, or of its entry in the summary when it has none. Set <paramref name="linkLocation"/>
+    /// Title, problem, fix and the models that listed the finding. The position of the thread shows the location. The
+    /// other fields of a finding are kept in the database only.
+    /// </summary>
+    public string RenderFinding(Finding finding, int fieldLength = DefaultFieldLength)
+    {
+        MarkdownBuilder body = new();
+        body.Block($"**[{finding.Priority}] {text.Inline(finding.Title)}** · {DescribeEffect(finding)}");
+        body.Block(text.Block(finding.Actual.Trim(), fieldLength));
+        AddFix(body, finding.SuggestedFix, fieldLength);
+        body.Block($"<sub>Listed by: {DescribeContributors(finding)}</sub>");
+        return body.ToString();
+    }
+
+    /// <summary>
+    /// The same text below its location, for a finding without a position in the diff. Set <paramref name="linkLocation"/>
     /// to false for a removed line whose original base commit is unknown.
     /// </summary>
-    public string RenderFinding(
+    public string RenderWithLocation(
         Finding finding,
         RevisionIdentity revision,
         GitLabLinks links,
         int fieldLength = DefaultFieldLength,
         bool linkLocation = true)
     {
-        MarkdownBuilder body = new();
-        body.Block($"**[{finding.Priority}] {text.Inline(finding.Title)}** · {DescribeEffect(finding)}");
-        body.Block(DescribeProblem(finding, fieldLength));
-        AddFix(body, finding.SuggestedFix, fieldLength);
-        body.Details("Details and evidence", details =>
-        {
-            AddField(details, "Scenario", finding.Scenario, fieldLength);
-            AddField(details, "Expected", finding.Expected, fieldLength);
-            AddField(details, "Cause", finding.RootCause, fieldLength);
-            AddField(details, "Evidence", finding.Evidence, fieldLength);
-        });
-
         string location = linkLocation
             ? FormatLocation(finding.Location, revision, links)
             : $"{DescribeLocation(finding.Location)} at {links.FormatCommit(revision.HeadSha)}";
-        body.Block($"{location} · {DescribeOrigin(finding)}");
-        return body.ToString();
+        return $"{location}\n\n{RenderFinding(finding, fieldLength)}";
     }
 
-    /// <summary>Text for a finding that a later run confirmed again.</summary>
+    /// <summary>Text for a finding that a later run confirmed again. The thread already describes the problem.</summary>
     public string RenderStillPresent(
         Finding finding,
         RevisionIdentity revision,
@@ -63,36 +59,26 @@ internal sealed partial class FindingRenderer(PublicText text)
             _ => string.Empty
         };
         body.Block($"**Still present** on {links.FormatCommit(revision.HeadSha)}: {location}.{history}");
-        body.Block(DescribeProblem(finding, DefaultFieldLength));
-        body.Details("Details and evidence", details =>
+        if (finding.Evidence.StartsWith(VerdictReader.NewEvidencePrefix, StringComparison.Ordinal))
         {
-            AddField(details, "Scenario", finding.Scenario, DefaultFieldLength);
-            AddField(details, "Evidence", finding.Evidence, ReplyEvidenceLength);
-        });
+            // A person dismissed the issue, so the reply has to say what changed since then.
+            body.Block(text.Block(finding.Evidence.Split("\n\n", 2)[0], DefaultFieldLength));
+        }
+
         return body.ToString();
     }
 
     public string RenderRecheck(RecheckResult result, RevisionIdentity revision, GitLabLinks links, bool resolves)
     {
+        string next = (result.Verdict, resolves) switch
+        {
+            (RecheckVerdict.Fixed, true) => ". This thread will be resolved because the project allows it for verified fixes.",
+            (RecheckVerdict.Fixed, false) => ". Resolve this thread if you agree.",
+            _ => string.Empty
+        };
         MarkdownBuilder body = new();
-        body.Block($"**{ReviewLabels.Verdict(result.Verdict)}** on {links.FormatCommit(revision.HeadSha)}");
-        string evidence = text.Block(result.Evidence, DefaultFieldLength);
-        if (result.Evidence.Length <= ShortTextLength)
-        {
-            body.Block(evidence);
-        }
-        else
-        {
-            body.Details("Evidence", details => details.Block(evidence));
-        }
-
-        if (result.Verdict == RecheckVerdict.Fixed)
-        {
-            body.Block(resolves
-                ? "This thread will be resolved because the project allows it for verified fixes."
-                : "Resolve this thread if you agree.");
-        }
-
+        body.Block($"**{ReviewLabels.Verdict(result.Verdict)}** on {links.FormatCommit(revision.HeadSha)}{next}");
+        body.Block(text.Block(result.Evidence, DefaultFieldLength));
         return body.ToString();
     }
 
@@ -133,14 +119,6 @@ internal sealed partial class FindingRenderer(PublicText text)
             : $"blocking by project policy ({text.Inline(finding.BlockingPolicyReason)})";
     }
 
-    /// <summary>What happens and why it matters, as one paragraph. This is what a developer reads first.</summary>
-    private string DescribeProblem(Finding finding, int maxLength)
-    {
-        string actual = finding.Actual.Trim();
-        string separator = actual.EndsWith('.') || actual.EndsWith('!') || actual.EndsWith('?') ? " " : ". ";
-        return text.Block(actual + separator + finding.Impact.Trim(), maxLength);
-    }
-
     private void AddFix(MarkdownBuilder body, string? fix, int maxLength)
     {
         if (string.IsNullOrWhiteSpace(fix))
@@ -153,32 +131,22 @@ internal sealed partial class FindingRenderer(PublicText text)
         // A code block must start on its own line.
         if (content.StartsWith("```", StringComparison.Ordinal))
         {
-            body.Block("**Suggested fix**");
+            body.Block("**Fix:**");
             body.Block(content);
         }
         else
         {
-            body.Block($"**Suggested fix** {content}");
+            body.Block($"**Fix:** {content}");
         }
     }
 
-    private void AddField(MarkdownBuilder body, string name, string value, int maxLength)
-    {
-        string content = text.Block(value, maxLength);
-        if (content.Length > 0)
-        {
-            body.Block($"**{name}:** {content}");
-        }
-    }
-
-    private string DescribeOrigin(Finding finding)
-    {
-        string contributors = finding.Contributors.Count > 0
-            ? string.Join(", ", finding.Contributors.Select(name => text.Inline(name)))
-            : "an unrecorded reviewer";
-        return $"Found by {contributors} · verified by {text.Inline(finding.VerifiedBy)} · {text.Inline(finding.Category)} · "
-            + GitLabMarkdown.InlineCode(finding.IssueId);
-    }
+    /// <summary>For example "GPT-6.3 Astra (xhigh), Gemini Neon (high)".</summary>
+    private string DescribeContributors(Finding finding) => finding.Contributors.Count == 0
+        ? "an unrecorded reviewer"
+        : string.Join(", ", finding.Contributors.Select(name =>
+            finding.ContributorEfforts.TryGetValue(name, out string? effort)
+                ? $"{text.Inline(name)} ({text.Inline(effort)})"
+                : text.Inline(name)));
 
     /// <summary>Keeps code readable: fenced parts and text that is mostly code become code blocks, the rest is escaped.</summary>
     private string RenderFix(string fix, int maxLength)

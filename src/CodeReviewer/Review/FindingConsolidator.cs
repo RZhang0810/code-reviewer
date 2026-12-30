@@ -80,6 +80,7 @@ internal sealed class FindingConsolidator(
             Evidence = DescribeEvidence(verdict, candidate),
             SuggestedFix = verdict.VerifiedFix ?? (verdict.FixAddressesCause ? candidate.SuggestedFix : null),
             Contributors = GetContributors(verdict.CandidateId),
+            ContributorEfforts = GetContributorEfforts(verdict.CandidateId),
             VerifiedBy = DescribeVerifiers(verdict.CandidateId),
             Status = FindingStatus.Open,
             FirstJobId = prior?.FirstJobId ?? context.Job.Id,
@@ -139,6 +140,20 @@ internal sealed class FindingConsolidator(
         .Distinct(StringComparer.Ordinal)
         .Order(StringComparer.Ordinal)
         .ToList();
+
+    private Dictionary<string, string> GetContributorEfforts(string root)
+    {
+        Dictionary<string, string> efforts = new(StringComparer.Ordinal);
+        foreach (string id in _groups.GetMembers(root))
+        {
+            if (reviewers.GetEffort(id) is { Length: > 0 } effort)
+            {
+                efforts[reviewers.GetDisplayName(id)] = effort;
+            }
+        }
+
+        return efforts;
+    }
 
     private string DescribeVerifiers(string candidateId)
     {

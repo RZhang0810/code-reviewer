@@ -178,6 +178,9 @@ or `fresh` to review again.
 While a review runs, the comment is one status line that updates about every 30 seconds, with any earlier result folded.
 The finished summary starts with whether the merge request is mergeable. Longer evidence is folded.
 
+A finding comment at the affected line shows only the title, the problem, the fix and the models that listed the finding
+with their reasoning level. For the full evidence, ask the bot in that discussion.
+
 | Recommendation | Meaning |
 |---|---|
 | Outdated | The merge request changed after the review. |

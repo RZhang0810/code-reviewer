@@ -158,7 +158,7 @@ internal sealed class FindingPublisher(
             Key = key,
             Kind = PublicationKind.Finding,
             Marker = marker,
-            Body = renderer.RenderFinding(finding, run.Revision, run.Links),
+            Body = renderer.RenderFinding(finding),
             SendAsync = async (body, token) =>
             {
                 if (!standalone)
@@ -172,7 +172,9 @@ internal sealed class FindingPublisher(
                     standalone = true;
                 }
 
-                return ToDelivered(await run.Client.CreateDiscussionAsync(run.MergeRequest.Iid, body, null, token));
+                // Without a position in the diff the text has to name the location. The marker stays at the end.
+                string located = $"{renderer.FormatLocation(finding.Location, run.Revision, run.Links)}\n\n{body}";
+                return ToDelivered(await run.Client.CreateDiscussionAsync(run.MergeRequest.Iid, located, null, token));
             },
             FindAsync = async (text, token) =>
             {

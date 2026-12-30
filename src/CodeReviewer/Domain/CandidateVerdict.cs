@@ -11,7 +11,7 @@ public sealed record CandidateVerdict
     /// <summary>The retained candidate when <see cref="Disposition"/> is Duplicate.</summary>
     public string? DuplicateOf { get; init; }
 
-    /// <summary>The verifier's own trace of the failure, used in the published discussion.</summary>
+    /// <summary>The verifier's own trace of the failure. Later reviews and answers use it.</summary>
     public string? Scenario { get; init; }
 
     /// <summary>A corrected fix when the reviewer's suggestion does not address the cause.</summary>

@@ -28,6 +28,9 @@ public sealed record Finding
 
     /// <summary>Display names of the models whose evidence supports the issue.</summary>
     public required IReadOnlyList<string> Contributors { get; init; }
+
+    /// <summary>Reasoning effort of the contributors by display name. Findings from older versions have none.</summary>
+    public IReadOnlyDictionary<string, string> ContributorEfforts { get; init; } = new Dictionary<string, string>();
     public required string VerifiedBy { get; init; }
     public required FindingStatus Status { get; init; }
     public required Guid FirstJobId { get; init; }

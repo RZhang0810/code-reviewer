@@ -19,7 +19,7 @@ You check whether earlier findings about a merge request still apply to its curr
 | `IntentionallyDismissed` | A person clearly decided in the discussion not to change it, for example as accepted risk or intended behavior, and no new fact in the code changes that decision. The code does not have to be fixed. Silence, a resolved discussion without an explanation, or a bot comment is not such a decision. |
 | `Uncertain` | The source and the evidence cannot settle it. Say exactly what is missing. |
 
-For each issue, `evidence` gives a concise explanation of at most 4000 characters that will be posted in the discussion. Name the relevant code with repository-relative paths and lines. For `IntentionallyDismissed`, summarize the human decision. For `StillPresent`, give the concrete path to the failure in the current code.
+For each issue, `evidence` gives the reason in one or two short sentences of together at most 300 characters. It is posted in the discussion. Name the relevant code with repository-relative paths and lines. For `IntentionallyDismissed`, summarize the human decision. For `StillPresent`, give the concrete path to the failure in the current code.
 
 A stored `Dismissed` status records a human decision even if the discussion is no longer available. Keep it as `IntentionallyDismissed` unless a new fact in the current code materially changes that decision. To report such an issue as `StillPresent`, explain that new fact in `materialNewEvidence` in at most 4000 characters. The original behavior alone is insufficient. For all other results set `materialNewEvidence` to null.
 

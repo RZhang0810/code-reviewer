@@ -320,7 +320,7 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
                 Finding finding = withoutThread[index];
                 bool linkLocation = finding.Location.Side == DiffSide.New || finding.LastSeenHeadSha == revision.HeadSha;
                 RevisionIdentity locationRevision = revision with { HeadSha = finding.LastSeenHeadSha };
-                content.Block(findings.RenderFinding(finding, locationRevision, links, DetailFieldLength, linkLocation));
+                content.Block(findings.RenderWithLocation(finding, locationRevision, links, DetailFieldLength, linkLocation));
             }
         });
     }

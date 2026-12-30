@@ -39,6 +39,13 @@ internal sealed class ReviewerResults
 
     public string GetDisplayName(string candidateId) => _sources[candidateId].Outcome.DisplayName;
 
+    /// <summary>The effort that the CLI confirmed, otherwise the requested one.</summary>
+    public string? GetEffort(string candidateId)
+    {
+        ReviewerOutcome outcome = _sources[candidateId].Outcome;
+        return outcome.Effective?.Effort ?? outcome.Requested?.Effort;
+    }
+
     /// <summary>True when the reviewer returned at least one valid answer, even if it is incomplete.</summary>
     public static bool IsUsable(ReviewerRecord record) =>
         record.Outcome.Completed
