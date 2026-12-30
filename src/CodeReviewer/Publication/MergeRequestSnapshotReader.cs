@@ -72,7 +72,10 @@ internal sealed class MergeRequestSnapshotReader(
                 && PublicationMarker.IsFindingReply(note.Body, key)))
             .Select(thread => thread.Id)
             .ToHashSet(StringComparer.Ordinal);
-        return new MergeRequestFacts(snapshot, mergeRequest, settings, resolvedByPeople);
+        bool? approvedByBot = approvals is { HasApproverList: true }
+            ? approvals.ApprovedBy.Any(user => user.Id == botUserId)
+            : null;
+        return new MergeRequestFacts(snapshot, mergeRequest, settings, resolvedByPeople, approvedByBot);
     }
 
     /// <summary>

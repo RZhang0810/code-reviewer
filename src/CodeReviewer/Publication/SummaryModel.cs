@@ -6,6 +6,8 @@ internal sealed record SummaryModel
     public required GitLabLinks Links { get; init; }
     public required MergeRequestSnapshot Snapshot { get; init; }
     public required Recommendation Recommendation { get; init; }
+    public required ApprovalDecision Approval { get; init; }
+    public required string ApprovalStatus { get; init; }
 
     /// <summary>The full review to show, or null when none has finished.</summary>
     public required ReviewOutcome? Full { get; init; }

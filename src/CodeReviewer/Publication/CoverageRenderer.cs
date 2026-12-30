@@ -12,7 +12,15 @@ internal sealed class CoverageRenderer(PublicText text)
     {
         AppendFiles(content, outcome.Coverage);
         AppendReviewers(content, outcome.Reviewers);
-        AppendVerification(content, outcome);
+        if (outcome.EffectiveScope != ReviewScopeKind.Recheck || outcome.RecheckVerifications.Count == 0)
+        {
+            AppendVerification(content, outcome, outcome.Verification, "Verification");
+        }
+
+        foreach (VerificationOutcome batch in outcome.RecheckVerifications)
+        {
+            AppendVerification(content, outcome, batch, "Earlier findings rechecked");
+        }
         AppendDiagnostics(content, outcome.Diagnostics);
         content.Block(
             $"Started {ReviewLabels.Time(outcome.StartedAt)}, finished {ReviewLabels.Time(outcome.FinishedAt)}, "
@@ -87,9 +95,8 @@ internal sealed class CoverageRenderer(PublicText text)
         return $"{model}, {effort}";
     }
 
-    private void AppendVerification(MarkdownBuilder content, ReviewOutcome outcome)
+    private void AppendVerification(MarkdownBuilder content, ReviewOutcome outcome, VerificationOutcome verification, string heading)
     {
-        VerificationOutcome verification = outcome.Verification;
         string reason = text.Inline(verification.FailureReason);
         string state = verification.Completed ? "Complete" : reason.Length > 0 ? $"Incomplete: {reason}" : "Incomplete";
         List<string> items = [state];
@@ -118,7 +125,7 @@ internal sealed class CoverageRenderer(PublicText text)
             items.Add($"Decisions: {string.Join(", ", counts)}");
         }
 
-        content.Block("**Verification**");
+        content.Block($"**{heading}**");
         content.List(items);
     }
 

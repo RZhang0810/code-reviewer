@@ -8,6 +8,8 @@ public static class PersistenceServices
         services.AddSingleton<IInboxStore, InboxStore>();
         services.AddSingleton<IJobStore, JobStore>();
         services.AddSingleton<IReviewStore, ReviewStore>();
+        services.AddSingleton<RecheckStore>();
+        services.AddSingleton<ApprovalStore>();
         services.AddSingleton<IPublicationStore, PublicationStore>();
         services.AddSingleton<ISessionStore, SessionStore>();
         services.AddSingleton<ITrackingStore, TrackingStore>();

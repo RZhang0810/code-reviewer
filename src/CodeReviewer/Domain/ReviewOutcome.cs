@@ -26,8 +26,12 @@ public sealed record ReviewOutcome
     /// <summary>Confirmed issues, including ones first reported by an earlier review and confirmed again.</summary>
     public required IReadOnlyList<Finding> Findings { get; init; }
 
-    /// <summary>Set only for rechecks.</summary>
+    /// <summary>Results for earlier issues, including those checked during an ordinary review.</summary>
     public IReadOnlyList<RecheckResult> Rechecks { get; init; } = [];
+    public IReadOnlyList<VerificationOutcome> RecheckVerifications { get; init; } = [];
+
+    /// <summary>Absent on historical advisory reviews, which must never trigger an approval on upgrade.</summary>
+    public bool AutoApprovalEnabled { get; init; }
     public required MetadataAssessment Metadata { get; init; }
 
     /// <summary>Questions that verification could not settle. An uncertain potential blocker prevents Ready.</summary>

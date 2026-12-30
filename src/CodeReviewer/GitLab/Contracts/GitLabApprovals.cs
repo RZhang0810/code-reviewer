@@ -7,4 +7,8 @@ public sealed record GitLabApprovals(
     int ApprovalsRequired,
     int ApprovalsLeft,
     IReadOnlyList<GitLabUser> ApprovedBy,
-    bool RulesAvailable);
+    bool RulesAvailable)
+{
+    /// <summary>Rule-specific approvers may omit optional approvals. Only the full list establishes absence.</summary>
+    public bool HasApproverList { get; init; }
+}

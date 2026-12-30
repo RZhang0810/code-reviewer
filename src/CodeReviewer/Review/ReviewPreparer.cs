@@ -13,6 +13,7 @@ internal sealed class ReviewPreparer(
     ISourceInspector inspector,
     IJobStore jobs,
     IReviewStore reviews,
+    RecheckStore rechecks,
     IPublicationStore publications,
     ITrackingStore tracking,
     ScopeResolver scopes,
@@ -123,7 +124,25 @@ internal sealed class ReviewPreparer(
         }
 
         IReadOnlyList<Finding> findings = await reviews.ListFindingsAsync(job.MergeRequest, cancellationToken);
-        ScopeDecision scope = await scopes.ResolveAsync(project, job, revision, lease, full, findings, cancellationToken);
+        IReadOnlyList<GitLabDiscussion> discussions = await client.ListDiscussionsAsync(job.MergeRequest.Iid, cancellationToken);
+        IReadOnlyList<PublicationIntent> intents = await publications.ListAsync(job.MergeRequest, cancellationToken);
+        DiscussionOwnership ownership = new(project.Bot, intents, findings);
+        HashSet<string> resolved = discussions
+            .Where(thread => thread.IsResolvable && !thread.IsUnresolved)
+            .Select(ownership.FindingOf)
+            .OfType<Finding>()
+            .Select(finding => finding.IssueId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<Finding> selected = findings
+            .Where(finding => finding.FirstJobId != job.Id)
+            .Where(finding => job.Request.Scope.Kind == ReviewScopeKind.Recheck
+                || finding.Status is FindingStatus.Fixed or FindingStatus.Dismissed
+                || (finding.LastRecheckVerdict is not null && finding.DiscussionId is null)
+                || resolved.Contains(finding.IssueId))
+            .ToList();
+        IReadOnlyList<Finding> targets = await rechecks.CaptureAsync(job.Id, selected, cancellationToken);
+        ScopeDecision scope = await scopes.ResolveAsync(project, job, revision, lease, full, targets, cancellationToken);
+        scope = scope with { Rechecked = targets };
         ReviewJob prepared = await SaveAsync(job, revision, scope, cancellationToken);
 
         EvidenceSources sources = new()
@@ -138,8 +157,8 @@ internal sealed class ReviewPreparer(
             DiffCheck = diffCheck,
             Findings = findings,
             Commits = await client.ListCommitsAsync(job.MergeRequest.Iid, cancellationToken),
-            Discussions = await client.ListDiscussionsAsync(job.MergeRequest.Iid, cancellationToken),
-            Publications = await publications.ListAsync(job.MergeRequest, cancellationToken)
+            Discussions = discussions,
+            Publications = intents
         };
         ReviewEvidence built = await evidence.BuildAsync(sources, cancellationToken);
         logger.LogInformation(

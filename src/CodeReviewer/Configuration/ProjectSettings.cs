@@ -28,6 +28,9 @@ public sealed class ProjectSettings
     /// <summary>When true, a skipped .NET build makes a review partial.</summary>
     public bool RequireBuild { get; set; }
 
+    /// <summary>Approve a clean, fully reviewed revision when the other merge checks pass.</summary>
+    public bool AutoApprove { get; set; } = true;
+
     /// <summary>When true, the bot resolves its own threads after a recheck confirms the fix.</summary>
     public bool ResolveVerifiedFixes { get; set; }
 

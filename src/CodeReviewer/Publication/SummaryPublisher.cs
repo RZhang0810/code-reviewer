@@ -16,6 +16,7 @@ internal sealed class SummaryPublisher(
     IJobStore jobs,
     ITrackingStore tracking,
     MergeRequestSnapshotReader snapshots,
+    ApprovalPublisher approvals,
     SummaryRenderer renderer,
     NoteDelivery delivery,
     MergeRequestLocks locks,
@@ -56,7 +57,26 @@ internal sealed class SummaryPublisher(
 
         MergeRequestFacts facts = await ReadFactsAsync(project, mergeRequest, cancellationToken);
         SummaryModel model = await LoadAsync(project, mergeRequest, facts, null, null, cancellationToken);
-        await DeliverAsync(project, mergeRequest, model, cancellationToken);
+        (string status, bool refresh) = await approvals.ReconcileAsync(
+            project, mergeRequest, facts, model.Approval, cancellationToken);
+        if (refresh)
+        {
+            // An approval can change both the merge status and the remaining approval count.
+            RevisionIdentity? previous = facts.Snapshot.Revision;
+            facts = await ReadFactsAsync(project, mergeRequest, cancellationToken);
+            model = await LoadAsync(project, mergeRequest, facts, null, null, cancellationToken);
+            if (previous != facts.Snapshot.Revision || !facts.Snapshot.IsOpen)
+            {
+                status = model.ApprovalStatus;
+                if (facts.Snapshot.IsOpen && facts.ApprovedByBot == true)
+                {
+                    // A push can follow an accepted approval before we read its result.
+                    (status, _) = await approvals.ReconcileAsync(project, mergeRequest, facts, model.Approval, cancellationToken);
+                }
+            }
+        }
+
+        await DeliverAsync(project, mergeRequest, model with { ApprovalStatus = status }, cancellationToken);
     }
 
     /// <summary>Publishes a final result after it confirmed that the reviewed revision is still current.</summary>
@@ -103,19 +123,28 @@ internal sealed class SummaryPublisher(
         ReviewJob? active = FindActive(recent, job => IsPublished(job, outcomes, published), progress);
         ReviewJob? unsuccessful = active is null ? FindUnsuccessful(recent) : null;
         ReviewOutcome? full = ChooseFullReview(outcomes, facts.Snapshot.Revision);
+        RecommendationInput input = new()
+        {
+            Snapshot = facts.Snapshot,
+            CiPolicy = ChooseCiPolicy(project, facts.Settings),
+            Outcomes = outcomes,
+            Findings = findings,
+            ActiveJob = active,
+            LastUnsuccessfulJob = unsuccessful
+        };
+        ApprovalDecision approval = ApprovalDecision.Evaluate(input);
 
         return new SummaryModel
         {
             Links = new GitLabLinks(project, mergeRequest.Iid),
             Snapshot = facts.Snapshot,
-            Recommendation = RecommendationPolicy.Evaluate(new RecommendationInput
+            Approval = approval,
+            ApprovalStatus = project.Settings.AutoApprove
+                ? approval.Hold ?? "Approval pending"
+                : "Automatic approval disabled",
+            Recommendation = RecommendationPolicy.Evaluate(input with
             {
-                Snapshot = facts.Snapshot,
-                CiPolicy = ChooseCiPolicy(project, facts.Settings),
-                Outcomes = outcomes,
-                Findings = [.. findings.Where(finding => !resolved.Contains(finding.IssueId))],
-                ActiveJob = active,
-                LastUnsuccessfulJob = unsuccessful
+                Findings = [.. findings.Where(finding => !resolved.Contains(finding.IssueId))]
             }),
             Full = full,
             Later = [.. outcomes.TakeWhile(outcome => outcome != full).Take(MaximumLaterResults)],

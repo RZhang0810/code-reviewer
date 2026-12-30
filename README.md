@@ -4,8 +4,8 @@ A local Windows application that reviews GitLab merge requests when a comment me
 review the same commit independently, a separate verifier checks every finding against the source, and the application
 publishes confirmed findings as discussions and keeps one summary note current.
 
-The recommendation is advisory. The application never approves or merges, never pushes, and never edits a merge request
-or project setting.
+The bot approves a clean, fully reviewed revision in GitLab by default. Set `"autoApprove": false` on a project to
+keep reviews advisory. The application never merges, pushes, edits the MR title or description, or changes project settings.
 
 > **Agents run with your Windows account's full access and read untrusted merge request content.** Read
 > [Risks of full access](#risks-of-full-access) before you run it.
@@ -78,6 +78,7 @@ error, and a list in the file replaces the default list. Restart the reviewer af
 | `projectDefaults`, `projects[]` | Allowed user IDs, minimum role (40 is Maintainer) and CI policy. |
 | `projects[].routeKey` | Extra path segment for this project's webhook: `/webhooks/gitlab/<routeKey>`. |
 | `projects[].requireBuild` | A skipped .NET build makes a review partial. |
+| `projects[].autoApprove` | Submit and manage the bot's own GitLab approval after a clean full review. On by default, including for existing projects. |
 | `projects[].blockingP2Categories` | Map each blocking P2 category to its policy reason. Valid names are `correctness`, `regression`, `data-integrity`, `error-handling`, `concurrency`, `performance`, `security`, `compatibility`, `recovery`, `transactions`, `missing-coverage` and `convention`. |
 | `projects[].resolveVerifiedFixes` | The bot resolves its own threads after a recheck confirms the fix. Off by default. |
 
@@ -85,7 +86,9 @@ error, and a list in the file replaces the default list. Restart the reviewer af
 
 1. **Project access token** (Settings > Access tokens): select the scopes `api` and `read_repository`. Use the lowest
    role that works. Reporter can read and comment, Developer is needed for `resolveVerifiedFixes`, and only Maintainer
-   lets `doctor` read the state of the webhook. GitLab creates one bot user for each token. Its username is what
+   lets `doctor` read the state of the webhook. Automatic approval requires an
+   [eligible approver](https://docs.gitlab.com/api/merge_request_approvals/#approve-merge-request).
+   GitLab creates one bot user for each token. Its username is what
    you mention.
 2. **Webhook** (Settings > Webhooks): enter the URL that `projects add` prints, such as
    `https://reviewer.example.com/webhooks/gitlab`. Generate a signing token and save it at once, because GitLab shows it
@@ -156,7 +159,7 @@ Start a new merge request comment with the bot's mention. `@bot` stands for the 
 | `@bot in-depth` | In-depth review of the full merge request |
 | `@bot focus <area>` | Review of the named paths, component or behavior |
 | `@bot incremental` | Review of the changes since the last complete review |
-| `@bot recheck` | Checks earlier findings against the current commit |
+| `@bot recheck` | Checks all earlier findings, including open, fixed and dismissed ones, against the current commit |
 | `@bot fresh` | New agent sessions, then a general review |
 | `@bot fresh in-depth` | New agent sessions, then an in-depth review |
 | `@bot fresh focus <area>` | New agent sessions, then a focused review |
@@ -173,12 +176,39 @@ When a new commit arrives during a review, the review starts again for the lates
 ordinary request on a new commit only lists the bot's open discussions, if there are any. Use `recheck` to check them,
 or `fresh` to review again.
 
+## Earlier findings and automatic approval
+
+Every accepted review rechecks resolved findings against the pinned source and human replies. This includes focused
+and incremental reviews, even when an earlier finding is outside the current file list. Resolving a discussion alone
+does not prove a fix. A documented dismissal stands unless the code supplies material new evidence. Closing a blocking
+finding requires two verifiers to agree.
+
+The bot leaves resolved discussions closed. It replies when an issue returns or becomes uncertain, without repeating
+the same verdict on every revision. Use `@bot recheck` to include open discussions without running a new file review.
+
+Automatic approval requires a complete published full review of the current diff, zero open findings at any priority,
+no unsettled verification, and passing required checks. Drafts, conflicts, required unresolved discussions and missing
+GitLab data prevent approval. A missing approval alone does not prevent the bot from voting, and the bot can approve
+even when GitLab requires no votes. A limited review cannot supply the required full review.
+
+If CI is pending, the next refresh after it passes can approve the same revision without rerunning the models.
+The reviewer sends the reviewed commit SHA to GitLab and withdraws its own recorded approval if the diff changes or
+a later review invalidates it. Other users' approvals are left alone. A failed approval does not discard the review.
+After correcting a permissions problem, use `@bot fresh` to request another full review.
+
+On upgrade, the reviewer adds local SQLite tables for recheck batches and bot approvals. Old advisory results never
+trigger approval. Use `@bot fresh` to review an unchanged revision under the new rules.
+
 ## What the summary means
 
 While a review runs, the comment is one status line that updates about every 30 seconds, with any earlier result folded.
-The finished summary starts with one line: the verdict, the open findings, the reviewed files and the commit. All reasons
-against a merge and a table of the open findings follow. Everything else is under **Details**: earlier findings, open
-questions, rechecks, reviewers, verification and build results.
+With zero open findings, the final note shows just the verdict, reviewed commit, finding count and approval status
+or a short reason for waiting. The reviewer keeps evidence and review history locally.
+
+> **Mergeable** · `6b1d3b2a` · 0 open findings · ✅ Approved
+
+When findings remain, the note includes the file count, reasons against a merge and a table of findings.
+**Details** includes earlier findings, open questions, rechecks, reviewers, verification and build results.
 
 A finding comment at the affected line shows only the title, the problem, the fix and the models that listed the finding
 with their reasoning level. For the full evidence, ask the bot in that discussion.
@@ -190,7 +220,7 @@ with their reasoning level. For the full evidence, ask the bot in that discussio
 | Not mergeable yet | CI, approvals, discussions or the draft state are still open. |
 | Mergeable | A complete full review of this commit exists and all checks pass. |
 
-The verdict is advice and does not change the merge request in GitLab. P0 and P1 findings block. P2 blocks only for a category in
+The merge verdict and the bot's approval have different thresholds. P0 and P1 findings block. P2 blocks only for a category in
 `blockingP2Categories`, and P3 is advisory. A review is **Partial** when a reviewer, a file, a verification or a
 required build is missing. Focused reviews and rechecks count only for their own scope. A project without a pipeline is
 never **Mergeable** unless its `ci` setting is `NotRequired`. A failed pipeline that is not required does not count.
@@ -198,7 +228,7 @@ never **Mergeable** unless its `ci` setting is `NotRequired`. A failed pipeline 
 ## Limits worth knowing
 
 - One of the four model processes is reserved for reading requests, so a clear answer never waits behind long reviews.
-- `recheck` checks open findings. When none are open, it checks fixed ones again, and dismissed ones last.
+- The verifier rechecks up to 15 earlier findings per batch and saves completed batches for retries.
 - When a CI job of the reviewed commit failed, the verifier also gets a short, redacted part of its log.
 - A comment that was edited after posting is ignored. If GitLab cannot confirm that the text is unchanged, the comment is
   ignored as well, and the local log says so. Post a new comment instead.

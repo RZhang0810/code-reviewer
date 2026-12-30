@@ -49,6 +49,7 @@
       "accessTokenRef": "web-app-access-token",
       "signingTokenRef": "web-app-signing-token",
       "authentication": "Signed",
+      "autoApprove": true,
       "requireBuild": true,
       "blockingP2Categories": {
         "security": "The project's security policy requires a fix before merging."

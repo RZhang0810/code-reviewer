@@ -33,6 +33,9 @@ public sealed record Finding
     public IReadOnlyDictionary<string, string> ContributorEfforts { get; init; } = new Dictionary<string, string>();
     public required string VerifiedBy { get; init; }
     public required FindingStatus Status { get; init; }
+
+    /// <summary>Suppress repeated notifications in a resolved thread until the verdict changes.</summary>
+    public RecheckVerdict? LastRecheckVerdict { get; init; }
     public required Guid FirstJobId { get; init; }
     public required Guid LastJobId { get; init; }
 

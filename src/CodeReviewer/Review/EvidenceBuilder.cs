@@ -48,7 +48,8 @@ internal sealed class EvidenceBuilder(
             Excluded = sources.Scope.Excluded,
             Gaps = gaps,
             Files = writer.Files,
-            PriorFindings = sources.Scope.Kind == ReviewScopeKind.Recheck ? sources.Scope.Rechecked : sources.Findings
+            PriorFindings = sources.Findings,
+            RecheckTargets = sources.Scope.Rechecked
         };
     }
 
@@ -119,7 +120,7 @@ internal sealed class EvidenceBuilder(
 
         if (scope.Rechecked.Count > 0)
         {
-            text.Section("Findings to evaluate again");
+            text.Section("Findings assigned to a separate recheck pass. They do not expand the file review scope.");
             text.Items(scope.Rechecked.Select(finding => $"{finding.IssueId}: {finding.Title}"));
         }
 

@@ -26,4 +26,7 @@ public sealed record ReviewEvidence
 
     /// <summary>Earlier findings of this reviewer on the merge request.</summary>
     public required IReadOnlyList<Finding> PriorFindings { get; init; }
+
+    /// <summary>Earlier findings selected for this job's recheck pass.</summary>
+    public IReadOnlyList<Finding> RecheckTargets { get; init; } = [];
 }

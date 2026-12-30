@@ -62,7 +62,7 @@ internal sealed class DiscussionEvidence(ReviewerSettings settings, ISecretRedac
             text.Section($"Finding {finding.IssueId}");
             if (rechecked.Contains(finding.IssueId))
             {
-                text.Line("Task: evaluate this finding again in this review.");
+                text.Line("Assigned to the recheck verifier. This does not change the scope for new findings.");
             }
 
             WriteFinding(text, finding);

@@ -68,7 +68,8 @@ internal sealed class JobSettlement(
         bool published = state is JobState.Completed or JobState.Partial;
         LogEnd(project, lease, state.ToString(), published ? JobStage.Finished : lease.Current.Stage, detail);
         using CancellationTokenSource timeout = CreatePublicationTimeout(lease);
-        if (!published)
+        // Approval is considered only after both the publication flag and the finished job are durable.
+        if (!published || project.Settings.AutoApprove)
         {
             await RefreshSummaryAsync(project, job.MergeRequest, timeout.Token);
         }

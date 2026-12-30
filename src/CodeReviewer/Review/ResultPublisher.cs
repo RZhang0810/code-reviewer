@@ -165,6 +165,7 @@ internal sealed class ResultPublisher(
 
     public static Finding ApplyRecheck(Finding finding, RecheckResult result, Guid jobId) => finding with
     {
+        LastRecheckVerdict = result.Verdict,
         Status = result.Verdict switch
         {
             RecheckVerdict.StillPresent => FindingStatus.Open,

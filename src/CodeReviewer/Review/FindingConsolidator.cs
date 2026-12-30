@@ -83,6 +83,7 @@ internal sealed class FindingConsolidator(
             ContributorEfforts = GetContributorEfforts(verdict.CandidateId),
             VerifiedBy = DescribeVerifiers(verdict.CandidateId),
             Status = FindingStatus.Open,
+            LastRecheckVerdict = prior?.LastRecheckVerdict,
             FirstJobId = prior?.FirstJobId ?? context.Job.Id,
             LastJobId = context.Job.Id,
             LastSeenHeadSha = context.Revision.HeadSha,

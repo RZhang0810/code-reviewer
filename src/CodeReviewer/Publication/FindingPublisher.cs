@@ -67,7 +67,12 @@ internal sealed class FindingPublisher(
             GitLabDiscussion? existing = run.FindThread(discussionId, marker);
             if (existing is not null)
             {
-                await ConfirmAgainAsync(run, finding, existing, cancellationToken);
+                if (existing.IsUnresolved || finding.LastRecheckVerdict != RecheckVerdict.StillPresent)
+                {
+                    await ConfirmAgainAsync(run, finding, existing, cancellationToken);
+                }
+
+                finding = finding with { LastRecheckVerdict = existing.IsUnresolved ? null : RecheckVerdict.StillPresent };
                 return await SaveAsync(finding, new DeliveredNote(existing.Id, existing.Notes[0].Id));
             }
 

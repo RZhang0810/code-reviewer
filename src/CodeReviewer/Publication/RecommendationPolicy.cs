@@ -12,7 +12,9 @@ namespace CodeReviewer.Publication;
 /// </remarks>
 public static class RecommendationPolicy
 {
-    public static Recommendation Evaluate(RecommendationInput input)
+    public static Recommendation Evaluate(RecommendationInput input) => Evaluate(input, forApproval: false);
+
+    internal static Recommendation Evaluate(RecommendationInput input, bool forApproval)
     {
         MergeRequestSnapshot snapshot = input.Snapshot;
         List<RecommendationReason> reasons = [];
@@ -28,8 +30,12 @@ public static class RecommendationPolicy
         AddUncertainties(current, reasons);
         AddDiagnostics(current, reasons);
         AddPipeline(input, reasons);
-        AddApprovals(snapshot, reasons);
-        AddMergeability(snapshot, reasons);
+        if (!forApproval)
+        {
+            AddApprovals(snapshot, reasons);
+        }
+
+        AddMergeability(snapshot, reasons, forApproval);
         AddMissingData(snapshot, reasons);
 
         if (reasons.Count == 0)
@@ -214,7 +220,7 @@ public static class RecommendationPolicy
         }
     }
 
-    private static void AddMergeability(MergeRequestSnapshot snapshot, List<RecommendationReason> reasons)
+    private static void AddMergeability(MergeRequestSnapshot snapshot, List<RecommendationReason> reasons, bool forApproval)
     {
         if (snapshot.HasConflicts == true)
         {
@@ -237,6 +243,11 @@ public static class RecommendationPolicy
         }
 
         string status = snapshot.DetailedMergeStatus;
+        if (forApproval && status == "not_approved")
+        {
+            return;
+        }
+
         if (!MergeStatusRules.TryGet(status, out string? text, out RecommendationKind kind))
         {
             Add(reasons, RecommendationKind.Inconclusive, $"GitLab reports an unrecognized merge status ({status}).");

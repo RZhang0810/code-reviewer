@@ -271,8 +271,22 @@ internal sealed class GitLabClient(
         WireApprovalState? state = await ReadOptionalAsync<WireApprovalState>(
             GitLabRequest.Get($"projects/{ProjectId}/merge_requests/{iid}/approval_state"),
             cancellationToken);
-        return ApprovalCalculator.Combine(approvals, state);
+        GitLabApprovals? combined = ApprovalCalculator.Combine(approvals, state);
+        return combined is null ? null : combined with
+        {
+            HasApproverList = approvals?.ApprovedBy is { } users && users.All(entry => entry.User is { Id: > 0 })
+        };
     }
+
+    public Task ApproveAsync(long iid, string headSha, CancellationToken cancellationToken) =>
+        _api.ExecuteAsync(
+            GitLabRequest.Post($"projects/{ProjectId}/merge_requests/{iid}/approve", new { Sha = headSha }),
+            cancellationToken);
+
+    public Task UnapproveAsync(long iid, CancellationToken cancellationToken) =>
+        _api.ExecuteAsync(
+            GitLabRequest.Post($"projects/{ProjectId}/merge_requests/{iid}/unapprove", new { }),
+            cancellationToken);
 
     public async Task<IReadOnlyList<GitLabPipeline>> ListPipelinesAsync(long iid, CancellationToken cancellationToken)
     {

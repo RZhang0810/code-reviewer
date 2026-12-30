@@ -19,7 +19,7 @@ internal sealed class ScopeResolver(
         RevisionIdentity revision,
         ICheckoutLease lease,
         ChangeSet full,
-        IReadOnlyList<Finding> findings,
+        IReadOnlyList<Finding> targets,
         CancellationToken cancellationToken)
     {
         bool decided = job.Revision is not null && job.EffectiveScope is not null;
@@ -27,7 +27,7 @@ internal sealed class ScopeResolver(
         return kind switch
         {
             ReviewScopeKind.Focused => Focus(job.Request.Scope.Focus, full),
-            ReviewScopeKind.Recheck => await RecheckAsync(job, full, findings, cancellationToken),
+            ReviewScopeKind.Recheck => Recheck(full, targets),
             ReviewScopeKind.Incremental when decided && job.IncrementalFromSha is string from =>
                 await ResumeIncrementalAsync(project, revision, lease, full, from, cancellationToken),
             ReviewScopeKind.Incremental =>
@@ -208,35 +208,11 @@ internal sealed class ScopeResolver(
         };
     }
 
-    private async Task<ScopeDecision> RecheckAsync(
-        ReviewJob job,
-        ChangeSet full,
-        IReadOnlyList<Finding> findings,
-        CancellationToken cancellationToken)
+    private ScopeDecision Recheck(ChangeSet full, IReadOnlyList<Finding> rechecked)
     {
-        if (findings.Count == 0)
+        if (rechecked.Count == 0)
         {
             throw new ReviewFailedException("There are no earlier findings to recheck.", retryable: false);
-        }
-
-        // A saved verification can be partial. Keep its decisions without dropping the rest of the original scope.
-        IReadOnlyList<VerificationRecord> records = await reviews.ListVerificationsAsync(job.Id, cancellationToken);
-        HashSet<string> alreadyDecided = records
-            .SelectMany(record => record.Rechecks)
-            .Select(result => result.IssueId)
-            .ToHashSet(StringComparer.Ordinal);
-        bool hasOpen = findings.Any(finding => finding.Status is FindingStatus.Open or FindingStatus.Uncertain);
-        List<Finding> rechecked = findings
-            .Where(finding => alreadyDecided.Contains(finding.IssueId)
-                || finding.Status is FindingStatus.Open or FindingStatus.Uncertain
-                || (!hasOpen && finding.Status == FindingStatus.Fixed))
-            .ToList();
-
-        // A dismissed-only recheck can restart after a partial answer, before any status has been applied.
-        if (rechecked.Count == 0
-            || findings.All(finding => finding.Status == FindingStatus.Dismissed && finding.LastJobId != job.Id))
-        {
-            rechecked = findings.ToList();
         }
 
         List<ChangedFile> files = full.Files
@@ -249,8 +225,7 @@ internal sealed class ScopeResolver(
             Note = Shorten($"Covers only {subject}: {string.Join(", ", rechecked.Select(finding => finding.IssueId))}."),
             Changes = full,
             Files = files.Where(file => file.Exclusion is null).ToList(),
-            Excluded = Exclude(files),
-            Rechecked = rechecked
+            Excluded = Exclude(files)
         };
     }
 

@@ -25,6 +25,6 @@ internal sealed record ScopeDecision
     /// <summary>How the requested focus was resolved. Set only for focused reviews.</summary>
     public FocusMatch? Focus { get; init; }
 
-    /// <summary>Findings to evaluate again. Set only for rechecks.</summary>
+    /// <summary>Findings to evaluate again, independently of the files in scope for new findings.</summary>
     public IReadOnlyList<Finding> Rechecked { get; init; } = [];
 }

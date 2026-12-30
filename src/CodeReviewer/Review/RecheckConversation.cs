@@ -43,12 +43,11 @@ internal sealed class RecheckConversation(
     }
 
     /// <summary>
-    /// A record without any answer. It marks a second opinion as failed, so a retry of the publication cannot ask again and
-    /// contradict what was already published.
+    /// Record an unanswered batch so a retry cannot contradict a verdict already published.
     /// </summary>
-    public VerificationRecord CreateUnanswered() => new(
+    public VerificationRecord CreateUnanswered(bool isAlternate) => new(
         verifier.Agent,
-        IsAlternate: true,
+        isAlternate,
         [],
         [],
         MetadataAssessment.NotVerified,

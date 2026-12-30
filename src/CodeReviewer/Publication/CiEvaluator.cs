@@ -27,7 +27,7 @@ internal sealed class CiEvaluator(ILogger<CiEvaluator> logger) : ICiEvaluator
                 await SelectAsync(client, mergeRequest, revision, candidates, cancellationToken);
             if (pipeline is null)
             {
-                return DescribeMissing(client.Project.Ci);
+                return DescribeMissing(project.OnlyAllowMergeIfPipelineSucceeds ? CiPolicy.Required : client.Project.Ci);
             }
 
             return confirmed

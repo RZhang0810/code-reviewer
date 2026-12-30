@@ -89,9 +89,11 @@ internal sealed class ReviewPipeline(
         DiagnosticsReport? forReviewers = await WaitAsync(tracker, context, ReviewerDiagnosticsWait, cancellationToken);
         ReviewerResults reviewers = await reviewerStage.RunAsync(context, forReviewers, cancellationToken);
 
-        context = await BeginVerificationAsync(context, VerifierStage.NeedsVerifier(reviewers), cancellationToken);
+        bool needsVerifier = VerifierStage.NeedsVerifier(reviewers) || context.Evidence.RecheckTargets.Count > 0;
+        context = await BeginVerificationAsync(context, needsVerifier, cancellationToken);
         DiagnosticsReport? forVerifier = await tracker.WaitAsync(TimeSpan.Zero, cancellationToken);
         VerificationResult verification = await verifierStage.RunAsync(context, reviewers, forVerifier, cancellationToken);
+        RecheckStageResult recheck = await recheckStage.RunAsync(context, cancellationToken);
         await checkoutGuard.EnsureUnchangedAsync(context, cancellationToken);
         TimeSpan limit = context.Project.Settings.RequireBuild
             ? TimeSpan.MaxValue
@@ -101,31 +103,44 @@ internal sealed class ReviewPipeline(
 
         await EnterAsync(context, JobStage.Publishing, cancellationToken);
         await revisionGuard.EnsureCurrentAsync(context, cancellationToken);
-        return await PublishAsync(context, reviewers, verification, report, cancellationToken);
+        return await PublishAsync(context, reviewers, verification, recheck, report, cancellationToken);
     }
 
     private async Task<ReviewOutcome> PublishAsync(
         ReviewContext context,
         ReviewerResults reviewers,
         VerificationResult verification,
+        RecheckStageResult recheck,
         DiagnosticsReport report,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<Finding> existing = await reviews.ListFindingsAsync(context.MergeRequest, cancellationToken);
-        FindingConsolidator consolidator = new(context, reviewers, verification, existing);
+        FindingConsolidator consolidator = new(context, reviewers, verification, context.Evidence.PriorFindings);
         (IReadOnlyList<Finding> findings, string? problem) = await results.PublishFindingsAsync(
             context,
             consolidator.CreateFindings(),
             cancellationToken);
+
+        // A fresh confirmation has the latest location and already has a reply. Never overwrite it with a
+        // conflicting recheck of the old location, or publish a second reply for the same issue.
+        HashSet<string> confirmed = findings.Select(finding => finding.IssueId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        List<RecheckResult> remaining = recheck.Results.Where(result => !confirmed.Contains(result.IssueId)).ToList();
+        List<RecheckResult> replies = remaining
+            .Where(result => result.Verdict is RecheckVerdict.StillPresent or RecheckVerdict.Uncertain)
+            .ToList();
+        string? recheckProblem = replies.Count == 0
+            ? null
+            : await results.PublishRechecksAsync(context, replies, cancellationToken);
         return outcomes.CreateForReview(
             context,
             reviewers,
             verification,
             findings,
             consolidator.CreateUncertainties(),
-            existing,
+            remaining,
+            recheck.Verifications,
             report,
-            problem);
+            problem,
+            recheckProblem);
     }
 
     private async Task<ReviewOutcome> RecheckAsync(ReviewContext context, CancellationToken cancellationToken)

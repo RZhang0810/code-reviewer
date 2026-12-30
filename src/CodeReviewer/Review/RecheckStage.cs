@@ -10,42 +10,61 @@ namespace CodeReviewer.Review;
 internal sealed class RecheckStage(
     AgentTurns turns,
     IJobStore jobs,
-    IReviewStore reviews,
+    RecheckStore store,
     ReviewerSettings settings)
 {
+    private const int IssuesPerTurn = 15;
+
     public async Task<RecheckStageResult> RunAsync(ReviewContext context, CancellationToken cancellationToken)
     {
-        List<Finding> issues = SelectIssues(context.Evidence.PriorFindings);
+        IReadOnlyList<Finding> targets = context.Evidence.RecheckTargets;
+        if (targets.Count == 0)
+        {
+            return new RecheckStageResult([], [], [], []);
+        }
+
         List<AgentAssignment> verifiers = settings.Models.Verifiers.DistinctBy(verifier => verifier.Agent).ToList();
         if (verifiers.Count == 0)
         {
             throw new ReviewFailedException("No verifier is configured, so the findings cannot be rechecked.", retryable: false);
         }
 
-        IReadOnlyList<VerificationRecord> saved = await reviews.ListVerificationsAsync(context.Job.Id, cancellationToken);
         string assigned = await jobs.AssignPrimaryVerifierAsync(
             context.Job.Id,
             context.LeaseOwner,
             verifiers.Select(verifier => verifier.Agent).ToList(),
             cancellationToken);
         VerifierRoster roster = new(verifiers, assigned);
+        List<RecheckResult> results = [];
+        List<VerificationOutcome> verifications = [];
+        foreach (Finding[] batch in targets.Chunk(IssuesPerTurn))
+        {
+            (List<RecheckResult> decisions, VerificationOutcome outcome) =
+                await RunBatchAsync(context, roster, verifications.Count, [.. batch], cancellationToken);
+            results.AddRange(decisions);
+            verifications.Add(outcome);
+        }
+
+        return new RecheckStageResult(targets, results, DescribeUncertain(targets, results), verifications);
+    }
+
+    private async Task<(List<RecheckResult>, VerificationOutcome)> RunBatchAsync(
+        ReviewContext context,
+        VerifierRoster roster,
+        int batch,
+        List<Finding> issues,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<VerificationRecord> saved = await store.LoadAsync(context.Job.Id, batch, cancellationToken);
         VerificationRecord primary = saved.FirstOrDefault(record => !record.IsAlternate)
-            ?? await RunPrimaryAsync(context, roster, issues, cancellationToken);
+            ?? await RunPrimaryAsync(context, roster, batch, issues, cancellationToken);
 
         List<Finding> critical = issues.Where(issue => NeedsSecondOpinion(issue, FindResult(primary, issue))).ToList();
         VerificationRecord? alternate = critical.Count == 0
             ? null
             : saved.FirstOrDefault(record => record.IsAlternate)
-                ?? await RunAlternateAsync(context, roster, primary, critical, cancellationToken);
+                ?? await RunAlternateAsync(context, roster, batch, primary, critical, cancellationToken);
         return Settle(roster, issues, critical, primary, alternate);
-    }
-
-    /// <summary>Preparation already selected the issues and built the evidence for exactly this set.</summary>
-    private static List<Finding> SelectIssues(IReadOnlyList<Finding> prior)
-    {
-        return prior.Count > 0
-            ? prior.ToList()
-            : throw new ReviewFailedException("There are no earlier findings to recheck.", retryable: false);
     }
 
     private static bool NeedsSecondOpinion(Finding issue, RecheckResult? result) =>
@@ -59,23 +78,34 @@ internal sealed class RecheckStage(
     private async Task<VerificationRecord> RunPrimaryAsync(
         ReviewContext context,
         VerifierRoster roster,
+        int batch,
         List<Finding> issues,
         CancellationToken cancellationToken)
     {
         List<string> problems = [];
         bool mayRecover = false;
+        RecheckConversation? last = null;
         foreach (AgentAssignment verifier in roster.InOrder)
         {
             RecheckConversation conversation = new(turns, context, verifier, issues);
             VerificationRecord? record = await conversation.RunAsync(isAlternate: false, cancellationToken);
             if (record is not null)
             {
-                await reviews.SaveVerificationAsync(context.Job.Id, record, cancellationToken);
+                await store.SaveAsync(context.Job.Id, batch, record, cancellationToken);
                 return record;
             }
 
+            last = conversation;
             mayRecover |= AgentTurns.MayRecover(conversation.LastStatus);
             problems.Add($"{turns.GetDisplayName(verifier.Agent)}: {AgentTurns.Describe(conversation.LastStatus)}");
+        }
+
+        // Failure of the additional pass must not discard an ordinary review's new findings.
+        if (last is not null && context.Scope != ReviewScopeKind.Recheck)
+        {
+            VerificationRecord unanswered = last.CreateUnanswered(isAlternate: false);
+            await store.SaveAsync(context.Job.Id, batch, unanswered, cancellationToken);
+            return unanswered;
         }
 
         throw new ReviewFailedException(
@@ -86,6 +116,7 @@ internal sealed class RecheckStage(
     private async Task<VerificationRecord?> RunAlternateAsync(
         ReviewContext context,
         VerifierRoster roster,
+        int batch,
         VerificationRecord primary,
         List<Finding> critical,
         CancellationToken cancellationToken)
@@ -98,12 +129,12 @@ internal sealed class RecheckStage(
 
         RecheckConversation conversation = new(turns, context, verifier, critical);
         VerificationRecord record = await conversation.RunAsync(isAlternate: true, cancellationToken)
-            ?? conversation.CreateUnanswered();
-        await reviews.SaveVerificationAsync(context.Job.Id, record, cancellationToken);
+            ?? conversation.CreateUnanswered(isAlternate: true);
+        await store.SaveAsync(context.Job.Id, batch, record, cancellationToken);
         return record;
     }
 
-    private RecheckStageResult Settle(
+    private (List<RecheckResult>, VerificationOutcome) Settle(
         VerifierRoster roster,
         List<Finding> issues,
         List<Finding> critical,
@@ -142,7 +173,7 @@ internal sealed class RecheckStage(
             Effective = primary.Effective,
             Counts = new Dictionary<FindingDisposition, int>()
         };
-        return new RecheckStageResult(issues, results, DescribeUncertain(issues, results), outcome);
+        return (results, outcome);
     }
 
     private static RecheckResult SettleIssue(
@@ -167,7 +198,7 @@ internal sealed class RecheckStage(
         return new RecheckResult(issue.IssueId, RecheckVerdict.Uncertain, evidence);
     }
 
-    private static List<UncertainItem> DescribeUncertain(List<Finding> issues, List<RecheckResult> results) => issues
+    private static List<UncertainItem> DescribeUncertain(IReadOnlyList<Finding> issues, List<RecheckResult> results) => issues
         .Zip(results)
         .Where(pair => pair.Second.Verdict == RecheckVerdict.Uncertain)
         .Select(pair => new UncertainItem(

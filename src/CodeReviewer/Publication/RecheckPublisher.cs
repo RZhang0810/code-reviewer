@@ -58,6 +58,12 @@ internal sealed class RecheckPublisher(
             return;
         }
 
+        if (!thread.IsUnresolved && (result.Verdict is RecheckVerdict.Fixed or RecheckVerdict.IntentionallyDismissed
+            || result.Verdict == finding.LastRecheckVerdict))
+        {
+            return;
+        }
+
         bool resolves = result.Verdict == RecheckVerdict.Fixed && MayResolve(client, job, finding, thread);
         GitLabLinks links = new(client.Project, mergeRequest.Iid);
         NoteDraft draft = FindingPublisher.CreateReplyDraft(

@@ -11,6 +11,7 @@ public static class PublicationServices
 
         services.AddSingleton<ICiEvaluator, CiEvaluator>();
         services.AddSingleton<MergeRequestSnapshotReader>();
+        services.AddSingleton<ApprovalPublisher>();
 
         services.AddSingleton<FindingRenderer>();
         services.AddSingleton<CoverageRenderer>();

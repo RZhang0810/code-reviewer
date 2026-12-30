@@ -8,18 +8,22 @@ internal sealed class OutcomeBuilder(TimeProvider time)
     /// <param name="verification">Settled verification.</param>
     /// <param name="findings">Published findings.</param>
     /// <param name="uncertainties">Open questions from verification.</param>
-    /// <param name="existing">Every stored finding of the merge request before this review.</param>
+    /// <param name="rechecks">Rechecked issues not already confirmed by this review.</param>
+    /// <param name="verifications">Decisions of the recheck verifiers.</param>
     /// <param name="diagnostics">Final diagnostics.</param>
     /// <param name="publicationProblem">Publishable reason why findings are not all published, or null.</param>
+    /// <param name="recheckProblem">Publishable reason why rechecks are not all published, or null.</param>
     public ReviewOutcome CreateForReview(
         ReviewContext context,
         ReviewerResults reviewers,
         VerificationResult verification,
         IReadOnlyList<Finding> findings,
         IReadOnlyList<UncertainItem> uncertainties,
-        IReadOnlyList<Finding> existing,
+        IReadOnlyList<RecheckResult> rechecks,
+        IReadOnlyList<VerificationOutcome> verifications,
         DiagnosticsReport diagnostics,
-        string? publicationProblem)
+        string? publicationProblem,
+        string? recheckProblem)
     {
         ReviewCoverage coverage = CoverageCalculator.Calculate(context.Evidence, reviewers);
         List<string> reasons =
@@ -27,22 +31,21 @@ internal sealed class OutcomeBuilder(TimeProvider time)
             .. DescribeReviewers(reviewers),
             .. DescribeCoverage(coverage),
             .. DescribeVerification(verification),
+            .. DescribeRechecks(verifications),
             .. DescribeDiagnostics(diagnostics)
         ];
         AddWhen(reasons, publicationProblem);
-
-        List<UncertainItem> open = [.. uncertainties];
-        if (reasons.Count == 0 && context.Scope == ReviewScopeKind.Full)
-        {
-            open.AddRange(DescribeUnconfirmed(findings, existing));
-        }
+        AddWhen(reasons, recheckProblem);
 
         return Create(context, reasons, verification.Outcome, coverage, diagnostics) with
         {
             Reviewers = reviewers.Records.Select(record => record.Outcome).ToList(),
             Findings = findings,
+            Rechecks = rechecks,
+            RecheckVerifications = verifications,
+            AutoApprovalEnabled = context.Scope == ReviewScopeKind.Full && context.Project.Settings.AutoApprove,
             Metadata = verification.Metadata,
-            Uncertainties = open
+            Uncertainties = uncertainties
         };
     }
 
@@ -54,14 +57,14 @@ internal sealed class OutcomeBuilder(TimeProvider time)
     {
         // A recheck covers only its issues, so it reports no file coverage that could look like a review.
         ReviewCoverage coverage = new(0, 0, [], [], CoverageCalculator.GetGaps(context.Evidence));
-        List<string> reasons = [.. coverage.Gaps];
-        AddWhen(reasons, recheck.Outcome.Completed ? null : recheck.Outcome.FailureReason ?? "The recheck is incomplete.");
+        List<string> reasons = [.. coverage.Gaps, .. DescribeRechecks(recheck.Verifications)];
         AddWhen(reasons, publicationProblem);
 
-        return Create(context, reasons, recheck.Outcome, coverage, DiagnosticsReport.Empty) with
+        return Create(context, reasons, recheck.Verifications[0], coverage, DiagnosticsReport.Empty) with
         {
             Findings = stillPresent,
             Rechecks = recheck.Results,
+            RecheckVerifications = recheck.Verifications,
             Uncertainties = recheck.Uncertainties
         };
     }
@@ -132,22 +135,9 @@ internal sealed class OutcomeBuilder(TimeProvider time)
         .Where(check => check.Required && check.State == DiagnosticState.Skipped)
         .Select(check => $"The required check \"{check.Name}\" did not run: {check.Summary}");
 
-    /// <summary>Only a recheck may close an earlier finding, so a review says that it did not confirm one again.</summary>
-    private static IEnumerable<UncertainItem> DescribeUnconfirmed(
-        IReadOnlyList<Finding> findings,
-        IReadOnlyList<Finding> existing)
-    {
-        HashSet<string> confirmed = findings.Select(finding => finding.IssueId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return existing
-            .Where(finding => finding.Status is FindingStatus.Open or FindingStatus.Uncertain)
-            .Where(finding => !confirmed.Contains(finding.IssueId))
-            .Select(finding => new UncertainItem(
-                $"{finding.IssueId}: {finding.Title}",
-                Location: null,
-                finding.Priority,
-                "An earlier review reported this issue. This review neither confirmed it again nor rechecked it.",
-                PotentialBlocker: false));
-    }
+    private static IEnumerable<string> DescribeRechecks(IReadOnlyList<VerificationOutcome> verifications) =>
+        verifications.Where(batch => !batch.Completed)
+            .Select(batch => $"Incomplete recheck. {batch.FailureReason}");
 
     private static void AddWhen(List<string> reasons, string? reason)
     {

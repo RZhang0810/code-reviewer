@@ -1,9 +1,8 @@
 namespace CodeReviewer.Publication;
 
 /// <summary>
-/// Renders the Code Review note from saved results and GitLab facts: one line with the verdict, the open findings and
-/// one collapsed section with everything else. It never shows the time of a refresh, so unchanged data gives identical
-/// text and the note is not edited.
+/// Renders a single verdict line when no findings remain. Open findings add a table and expandable details.
+/// It never shows the time of a refresh, so unchanged data gives identical text and the note is not edited.
 /// </summary>
 internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings, CoverageRenderer coverage)
 {
@@ -61,6 +60,12 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
         List<Entry> current = CollectCurrent(model, shown);
         Finding[] earlier = FindEarlier(model, shown);
 
+        if (current.Count == 0 && earlier.Length == 0 && shown.Length > 0)
+        {
+            AppendCleanResult(page, model, shown[0]);
+            return;
+        }
+
         AppendVerdict(page, model, [.. current.Select(entry => entry.Finding)], earlier.Length);
         AppendLastRun(page, model);
         foreach (ReviewOutcome outcome in model.Later)
@@ -84,6 +89,30 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
                 AppendReview(content, model, outcome);
             }
         });
+    }
+
+    private void AppendCleanResult(MarkdownBuilder page, SummaryModel model, ReviewOutcome latest)
+    {
+        string verdict = DescribeVerdict(model);
+        if (model.Recommendation.Kind == RecommendationKind.Ready
+            && (model.Approval.Invalidated || latest.State != JobState.Completed || !latest.PublicationCompleted))
+        {
+            verdict = "Not confirmed as mergeable";
+        }
+
+        string status = model.ApprovalStatus;
+        if (!model.Snapshot.IsOpen)
+        {
+            status = string.Empty;
+        }
+        else if (model.Snapshot.Revision is { } revision && revision != latest.Revision
+            && !status.StartsWith("Withdrawal", StringComparison.Ordinal))
+        {
+            status = "Review outdated";
+        }
+
+        string suffix = status.Length == 0 ? string.Empty : $" · {text.Inline(status, 120)}";
+        page.Block($"**{verdict}** · {model.Links.FormatCommit(latest.Revision.HeadSha)} · 0 open findings{suffix}");
     }
 
     /// <summary>
@@ -124,6 +153,11 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
         if (model.Full is not null || model.Later.Count > 0)
         {
             parts.Add(CountFindings(current));
+            if (model.ApprovalStatus.StartsWith("Withdrawal", StringComparison.Ordinal)
+                || model.ApprovalStatus == "Approval withdrawn")
+            {
+                parts.Add(text.Inline(model.ApprovalStatus));
+            }
         }
 
         if (earlier > 0)
@@ -228,7 +262,7 @@ internal sealed class SummaryRenderer(PublicText text, FindingRenderer findings,
     /// <summary>One line for a result that is newer than the full review.</summary>
     private static string DescribeLater(SummaryModel model, ReviewOutcome outcome)
     {
-        string result = outcome.Rechecks.Count > 0
+        string result = outcome.EffectiveScope == ReviewScopeKind.Recheck
             ? string.Join(", ", outcome.Rechecks
                 .GroupBy(recheck => recheck.Verdict)
                 .OrderBy(group => group.Key)
