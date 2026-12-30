@@ -1,0 +1,76 @@
+{
+  "instances": {
+    "main": {
+      "baseUrl": "https://gitlab.example.com"
+    }
+  },
+  "webhook": {
+    "port": 5187,
+    "path": "/webhooks/gitlab"
+  },
+  "tunnel": {
+    "enabled": true,
+    "domain": "reviewer.example.com",
+    "authtokenRef": "ngrok-authtoken"
+  },
+  "executables": {
+    "codex": "%APPDATA%\\npm\\codex.cmd"
+  },
+  "limits": {
+    "concurrentReviews": 3,
+    "concurrentModelProcesses": 4,
+    "reconcileIntervalSeconds": 300,
+    "generalTurnMinutes": 30,
+    "inDepthTurnMinutes": 60
+  },
+  "retention": {
+    "inboxDays": 30,
+    "jobDays": 180,
+    "evidenceDays": 14
+  },
+  "build": {
+    "enabled": true,
+    "dotNetImage": "mcr.microsoft.com/dotnet/sdk:10.0",
+    "nuGetPackagesDirectory": "%USERPROFILE%\\.nuget\\packages"
+  },
+  "projectDefaults": {
+    "allowedRequesterIds": [
+      1001
+    ],
+    "minimumAccessLevel": 40,
+    "ci": "Required"
+  },
+  "projects": [
+    {
+      "instance": "main",
+      "projectId": 101,
+      "alias": "web-app",
+      "enabled": true,
+      "accessTokenRef": "web-app-access-token",
+      "signingTokenRef": "web-app-signing-token",
+      "authentication": "Signed",
+      "requireBuild": true,
+      "blockingP2Categories": {
+        "security": "The project's security policy requires a fix before merging."
+      },
+      "standardsPaths": [
+        "docs/coding-standards.md"
+      ]
+    },
+    {
+      "instance": "main",
+      "projectId": 102,
+      "alias": "scripts",
+      "enabled": true,
+      "accessTokenRef": "scripts-access-token",
+      "signingTokenRef": "scripts-signing-token",
+      "authentication": "Signed",
+      "allowedRequesterIds": [
+        1001,
+        1002
+      ],
+      "ci": "NotRequired",
+      "resolveVerifiedFixes": false
+    }
+  ]
+}

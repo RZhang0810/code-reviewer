@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "intent": {
+      "type": "string",
+      "enum": ["Review", "Question", "Status", "Help", "Cancel", "Unclear"],
+      "description": "What the developer wants."
+    },
+    "depth": {
+      "type": "string",
+      "enum": ["General", "InDepth"],
+      "description": "Requested review depth. General unless a deep review is clearly requested."
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["Full", "Focused", "Incremental", "Recheck"],
+      "description": "Requested review scope. Full unless another scope is clearly requested."
+    },
+    "focus": {
+      "type": ["string", "null"],
+      "description": "The named area for the scope Focused, otherwise null."
+    },
+    "clarification": {
+      "type": ["string", "null"],
+      "description": "One short question for the intent Unclear, otherwise null."
+    }
+  },
+  "required": ["intent", "depth", "scope", "focus", "clarification"]
+}

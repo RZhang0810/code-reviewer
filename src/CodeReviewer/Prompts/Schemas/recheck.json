@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "revision", "results"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "description": "Always 1." },
+    "revision": { "type": "string", "description": "Full pinned head commit." },
+    "results": {
+      "type": "array",
+      "description": "Exactly one per requested issue.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["issueId", "verdict", "evidence", "materialNewEvidence"],
+        "properties": {
+          "issueId": { "type": "string" },
+          "verdict": { "type": "string", "enum": ["Fixed", "StillPresent", "IntentionallyDismissed", "Uncertain"] },
+          "evidence": { "type": "string" },
+          "materialNewEvidence": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

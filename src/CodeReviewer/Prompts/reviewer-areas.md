@@ -1,0 +1,9 @@
+- Functional correctness: conditions, boundaries, null and empty values, units, time zones, ordering, and whether the change does what it claims.
+- Regressions: existing behavior, public contracts, defaults and configuration that callers depend on.
+- Data integrity: lost, duplicated, truncated or partly written data, and wrong migrations or queries.
+- Error handling: swallowed or mislabeled failures, missing cleanup, lost cancellation, and retries that repeat side effects.
+- Concurrency: races, deadlocks, shared mutable state, and check-then-act sequences.
+- Performance: repeated queries, unbounded loops, reads or memory, and blocking calls on hot paths.
+- Security where the change touches it: missing authorization, injection, unsafe paths or deserialization, and exposed secrets.
+- Missing test coverage for behavior that is risky and changed here. Do not ask for tests in general.
+- Explicit repository conventions from the project's own guidance and standards.

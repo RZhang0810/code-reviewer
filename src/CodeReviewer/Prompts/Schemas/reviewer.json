@@ -1,0 +1,94 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "revision", "scope", "completionState", "inspectedFiles", "skippedFiles", "limitations",
+    "candidates", "withdrawnCandidates", "moreFindingsRemain", "metadata"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "description": "Always 1." },
+    "revision": { "type": "string", "description": "Full pinned head commit." },
+    "scope": { "type": "string", "enum": ["Full", "Focused", "Incremental"] },
+    "completionState": { "type": "string", "enum": ["Complete", "Incomplete"] },
+    "inspectedFiles": { "type": "array", "items": { "type": "string" } },
+    "skippedFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "kind", "reason"],
+        "properties": {
+          "path": { "type": "string" },
+          "kind": { "type": "string", "enum": ["NotRelevantToFocus", "Unreadable", "TooLarge", "NotReached", "Other"] },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "limitations": { "type": "array", "items": { "type": "string" } },
+    "candidates": {
+      "type": "array",
+      "description": "At most 10, most severe first.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "localId", "priority", "category", "path", "side", "startLine", "endLine", "symbol", "title", "rootCause",
+          "trigger", "expectedBehavior", "actualBehavior", "impact", "evidence", "suggestedFix", "confidence",
+          "introducedByMergeRequest"
+        ],
+        "properties": {
+          "localId": { "type": "string" },
+          "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
+          "category": {
+            "type": "string",
+            "enum": [
+              "correctness", "regression", "data-integrity", "error-handling", "concurrency", "performance", "security",
+              "compatibility", "recovery", "transactions", "missing-coverage", "convention"
+            ]
+          },
+          "path": { "type": "string", "description": "Repository-relative path of a changed file." },
+          "side": { "type": "string", "enum": ["New", "Old"] },
+          "startLine": { "type": ["integer", "null"] },
+          "endLine": { "type": ["integer", "null"] },
+          "symbol": { "type": ["string", "null"] },
+          "title": { "type": "string" },
+          "rootCause": { "type": "string" },
+          "trigger": { "type": "string" },
+          "expectedBehavior": { "type": "string" },
+          "actualBehavior": { "type": "string" },
+          "impact": { "type": "string" },
+          "evidence": { "type": "string" },
+          "suggestedFix": { "type": ["string", "null"] },
+          "confidence": { "type": "number", "description": "From 0 to 1." },
+          "introducedByMergeRequest": { "type": "boolean" }
+        }
+      }
+    },
+    "withdrawnCandidates": {
+      "type": "array",
+      "description": "Only for corrections.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["localId", "reason"],
+        "properties": {
+          "localId": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "moreFindingsRemain": { "type": "boolean" },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["titleAccurate", "descriptionAccurate", "evidence", "proposedTitle", "proposedDescription"],
+      "properties": {
+        "titleAccurate": { "type": "boolean" },
+        "descriptionAccurate": { "type": "boolean" },
+        "evidence": { "type": "string" },
+        "proposedTitle": { "type": ["string", "null"] },
+        "proposedDescription": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

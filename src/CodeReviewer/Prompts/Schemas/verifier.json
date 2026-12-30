@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "revision", "decisions", "metadata"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "description": "Always 1." },
+    "revision": { "type": "string", "description": "Full pinned head commit." },
+    "decisions": {
+      "type": "array",
+      "description": "Exactly one per requested candidate.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "candidateId", "disposition", "priority", "reason", "duplicateOf", "scenario", "introducedOrWorsened",
+          "fixAddressesCause", "verifiedFix", "priorIssueId", "materialNewEvidence"
+        ],
+        "properties": {
+          "candidateId": { "type": "string" },
+          "disposition": {
+            "type": "string",
+            "enum": ["Confirmed", "Rejected", "Duplicate", "PreExisting", "Uncertain", "OutOfScope"]
+          },
+          "priority": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] },
+          "reason": { "type": "string" },
+          "duplicateOf": { "type": ["string", "null"] },
+          "scenario": { "type": ["string", "null"] },
+          "introducedOrWorsened": { "type": "boolean" },
+          "fixAddressesCause": { "type": "boolean" },
+          "verifiedFix": { "type": ["string", "null"] },
+          "priorIssueId": { "type": ["string", "null"] },
+          "materialNewEvidence": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["titleAccurate", "descriptionAccurate", "evidence", "proposedTitle", "proposedDescription"],
+      "properties": {
+        "titleAccurate": { "type": ["boolean", "null"] },
+        "descriptionAccurate": { "type": ["boolean", "null"] },
+        "evidence": { "type": "string" },
+        "proposedTitle": { "type": ["string", "null"] },
+        "proposedDescription": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

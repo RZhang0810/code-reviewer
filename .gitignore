@@ -1,0 +1,14 @@
+bin/
+obj/
+artifacts/
+.vs/
+*.user
+
+# Local settings, secrets and state never belong in source control.
+settings.json
+*.dpapi
+*.db
+*.db-shm
+*.db-wal
+workspaces/
+tools/ngrok.exe

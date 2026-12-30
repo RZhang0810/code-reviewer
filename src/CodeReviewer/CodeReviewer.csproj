@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>CodeReviewer</AssemblyName>
+    <RootNamespace>CodeReviewer</RootNamespace>
+    <Version>1.0.0</Version>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Persistence\Migrations\*.sql" />
+    <EmbeddedResource Include="Prompts\**\*.md" />
+    <EmbeddedResource Include="Prompts\**\*.json" />
+    <EmbeddedResource Include="Diagnostics\Scripts\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\Code Reviewer.cmd" Link="Code Reviewer.cmd" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+    <PackageReference Include="Spectre.Console" />
+    <PackageReference Include="StandardWebhooks" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+
+</Project>
