@@ -12,7 +12,7 @@ How to answer
 
 - `candidates`: each rejected finding again with the problem fixed, under the same `localId`. Use a new unique `localId` when the problem was a duplicate ID. Add new findings from the files you inspect now. If nothing was accepted so far, send the complete list. The limit of {{maxCandidates}} per response still applies.
 - `withdrawnCandidates`: a rejected finding that you no longer support, with its `localId` and a short reason. Do not leave a rejected finding out without withdrawing it.
-- `inspectedFiles` and `skippedFiles`: the complete accounting for all eligible files, including those you reported before.
+- `allOtherFilesInspected`, `skippedFiles` and `inspectedFiles`: the complete accounting for all eligible files, including those you reported before. When you have read every file that `skippedFiles` does not list, set `allOtherFilesInspected` to true and leave `inspectedFiles` empty.
 - `completionState`, `limitations`, `moreFindingsRemain` and `metadata`: your final values, not only the changes.
 - `schemaVersion` is 1 and `revision` is `{{headSha}}`.
 

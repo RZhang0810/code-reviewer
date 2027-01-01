@@ -6,7 +6,7 @@ namespace CodeReviewer.Review;
 public static class PromptLibrary
 {
     /// <summary>Change this whenever a prompt or schema changes. It is stored with every job.</summary>
-    public const string Version = "6";
+    public const string Version = "7";
 
     /// <summary>Reads an embedded file from <c>Prompts</c>, for example <c>reviewer.md</c> or <c>Schemas.reviewer.json</c>.</summary>
     public static string Read(string name)

@@ -15,6 +15,7 @@ internal sealed class ReviewerConversation(
     private readonly ReviewerAssessment _assessment = new(context);
     private bool _correctionUsed;
     private int _continuations;
+    private int _turns;
     private TimeSpan _duration;
     private AgentTurnResult? _lastResult;
 
@@ -31,6 +32,7 @@ internal sealed class ReviewerConversation(
                 ReviewSchemas.Reviewer,
                 cancellationToken);
             _lastResult = result;
+            _turns++;
             _duration += result.Duration;
             prompt = Apply(result) ? SelectNextPrompt() : null;
         }
@@ -90,7 +92,11 @@ internal sealed class ReviewerConversation(
             Duration = _duration
         };
         ReviewerRecord record = new(outcome, _assessment.Accepted, _assessment.Metadata);
-        return new ReviewerRun(record, _lastResult is null || AgentTurns.MayRecover(_lastResult.Status));
+        return new ReviewerRun(
+            record,
+            _lastResult is null || AgentTurns.MayRecover(_lastResult.Status),
+            _turns,
+            _assessment.PreExistingCount);
     }
 
     private List<string> DescribeFailure()

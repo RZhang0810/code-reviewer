@@ -2,15 +2,23 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schemaVersion", "revision", "scope", "completionState", "inspectedFiles", "skippedFiles", "limitations",
-    "candidates", "withdrawnCandidates", "moreFindingsRemain", "metadata"
+    "schemaVersion", "revision", "scope", "completionState", "allOtherFilesInspected", "inspectedFiles", "skippedFiles",
+    "limitations", "candidates", "withdrawnCandidates", "moreFindingsRemain", "metadata"
   ],
   "properties": {
     "schemaVersion": { "type": "integer", "description": "Always 1." },
     "revision": { "type": "string", "description": "Full pinned head commit." },
     "scope": { "type": "string", "enum": ["Full", "Focused", "Incremental"] },
     "completionState": { "type": "string", "enum": ["Complete", "Incomplete"] },
-    "inspectedFiles": { "type": "array", "items": { "type": "string" } },
+    "allOtherFilesInspected": {
+      "type": "boolean",
+      "description": "True when every eligible file that skippedFiles does not list was inspected."
+    },
+    "inspectedFiles": {
+      "type": "array",
+      "description": "Empty when allOtherFilesInspected is true.",
+      "items": { "type": "string" }
+    },
     "skippedFiles": {
       "type": "array",
       "items": {

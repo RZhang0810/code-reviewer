@@ -260,6 +260,8 @@ never **Mergeable** unless its `ci` setting is `NotRequired`. A failed pipeline 
 ## Limits worth knowing
 
 - One of the four model processes is reserved for reading requests, so a clear answer never waits behind long reviews.
+- A reviewer returns at most ten findings per answer and continues only while more qualify. Problems that it marks as
+  pre-existing are discarded without verification. The local log shows the turns, time and discarded findings.
 - The verifier rechecks up to 15 earlier findings per batch and saves completed batches for retries.
 - When a CI job of the reviewed commit failed, the verifier also gets a short, redacted part of its log.
 - A comment that was edited after posting is ignored. If GitLab cannot confirm that the text is unchanged, the comment is

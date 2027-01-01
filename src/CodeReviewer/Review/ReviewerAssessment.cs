@@ -18,6 +18,7 @@ internal sealed class ReviewerAssessment(ReviewContext context)
     private IReadOnlyList<string> _limitations = [];
     private string? _responseProblem;
     private string? _metadataProblem;
+    private string? _coverageProblem;
     private bool _reportedComplete;
 
     /// <summary>True once one answer passed the checks of its schema, revision and scope.</summary>
@@ -27,6 +28,9 @@ internal sealed class ReviewerAssessment(ReviewContext context)
     public bool LastResponseRejected => _responseProblem is not null;
 
     public bool MoreFindingsRemain { get; private set; }
+
+    /// <summary>Findings that were dropped because the reviewer itself said that the merge request did not introduce them.</summary>
+    public int PreExistingCount { get; private set; }
     public IReadOnlyList<CandidateFinding> Accepted => _accepted;
     public IReadOnlyList<RejectedCandidate> Rejected => _rejected;
     public IReadOnlyList<string> Limitations => _limitations;
@@ -60,7 +64,6 @@ internal sealed class ReviewerAssessment(ReviewContext context)
 
         _responseProblem = null;
         HasUsableResponse = true;
-        MoreFindingsRemain = response.MoreFindingsRemain;
         _reportedComplete = WireJson.TryReadName(response.CompletionState, out AssessmentState state)
             && state == AssessmentState.Complete;
         _limitations = response.Limitations
@@ -69,7 +72,14 @@ internal sealed class ReviewerAssessment(ReviewContext context)
             .Take(MaxLimitations)
             .ToList();
         ApplyCoverage(response);
+        int preExistingBefore = PreExistingCount;
         ApplyCandidates(response);
+
+        // The most severe findings come first. After an answer with nothing but pre-existing problems, another batch would
+        // only cost time.
+        bool onlyPreExisting = response.Candidates.Count > 0
+            && PreExistingCount - preExistingBefore == response.Candidates.Count;
+        MoreFindingsRemain = response.MoreFindingsRemain && !onlyPreExisting;
         ApplyMetadata(response.Metadata);
     }
 
@@ -87,7 +97,9 @@ internal sealed class ReviewerAssessment(ReviewContext context)
         int gaps = CoverageGaps.Count;
         if (gaps > 0)
         {
-            problems.Add($"{gaps} eligible files are not reported as inspected. See `files-to-account-for`.");
+            problems.Add(
+                _coverageProblem
+                ?? $"{gaps} eligible files are not reported as inspected. See `files-to-account-for`.");
         }
 
         if (!_reportedComplete)
@@ -154,8 +166,20 @@ internal sealed class ReviewerAssessment(ReviewContext context)
             }
         }
 
+        // The short form covers every file that is not skipped, so a skipped path that cannot be matched must not vanish.
+        WireSkippedFile? unknown = response.SkippedFiles
+            .OfType<WireSkippedFile>()
+            .FirstOrDefault(skipped => !context.Paths.TryFindChanged(skipped.Path, out _));
+        _coverageProblem = response.AllOtherFilesInspected && unknown is not null
+            ? $"`skippedFiles` names \"{context.Text.Summarize(unknown.Path)}\", which is not a file of this merge request. "
+                + "`allOtherFilesInspected` was therefore not applied. Use the exact paths from `files-to-account-for`."
+            : null;
+        IEnumerable<string?> inspectedNow = response.AllOtherFilesInspected && unknown is null
+            ? context.Evidence.EligiblePaths
+            : response.InspectedFiles;
+
         // A file that one answer lists as both inspected and skipped counts as skipped.
-        foreach (string? inspected in response.InspectedFiles)
+        foreach (string? inspected in inspectedNow)
         {
             if (context.Paths.FindEligible(inspected) is string path && !skippedNow.Contains(path))
             {
@@ -200,6 +224,13 @@ internal sealed class ReviewerAssessment(ReviewContext context)
     {
         string id = ReadLocalId(element, position);
         string? title = WireJson.PeekText(element, "title") is string text ? context.Text.Summarize(text, 200) : null;
+        WireJson.TryRead(element, out WireCandidate? wire, out string problem);
+        if (wire is { IntroducedByMergeRequest: false })
+        {
+            DiscardPreExisting(id, title);
+            return;
+        }
+
         if (position > MaxCandidatesPerResponse)
         {
             Reject(new RejectedCandidate(
@@ -215,7 +246,7 @@ internal sealed class ReviewerAssessment(ReviewContext context)
             return;
         }
 
-        if (!WireJson.TryRead(element, out WireCandidate? wire, out string problem))
+        if (wire is null)
         {
             Reject(new RejectedCandidate(id, title, problem));
             return;
@@ -229,6 +260,18 @@ internal sealed class ReviewerAssessment(ReviewContext context)
         }
 
         Accept(candidate with { CandidateId = id });
+    }
+
+    /// <summary>
+    /// Drops a problem that the reviewer itself calls pre-existing. It cannot become a finding, so it needs neither a
+    /// correction nor a verification.
+    /// </summary>
+    private void DiscardPreExisting(string id, string? title)
+    {
+        PreExistingCount++;
+        _rejected.RemoveAll(rejected =>
+            string.Equals(rejected.LocalId, id, StringComparison.OrdinalIgnoreCase)
+            || (title is not null && string.Equals(rejected.Title, title, StringComparison.OrdinalIgnoreCase)));
     }
 
     private void Accept(CandidateFinding candidate)

@@ -51,6 +51,16 @@ internal sealed class ReviewerStage(
                 diagnostics,
                 settings.Limits.MaxContinuationBatches);
             ReviewerRun run = await conversation.RunAsync(cancellationToken);
+            logger.LogInformation(
+                "{Project} !{Iid}: reviewer {Agent} needed {Turns} turn(s) and {Duration:hh\\:mm\\:ss}. "
+                + "Kept {Kept} finding(s) and discarded {Discarded} pre-existing.",
+                context.Project.Alias,
+                context.MergeRequest.Iid,
+                assignment.Agent,
+                run.Turns,
+                run.Record.Outcome.Duration,
+                run.Record.Candidates.Count,
+                run.PreExistingCount);
             if (ReviewerResults.IsUsable(run.Record))
             {
                 await reviews.SaveReviewerAsync(context.Job.Id, run.Record, cancellationToken);

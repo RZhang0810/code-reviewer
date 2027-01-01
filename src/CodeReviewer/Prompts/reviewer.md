@@ -57,7 +57,7 @@ Choose the priority from the actual impact and likelihood in this system. Do not
 - `evidence`: identify the changed line, what happened before, what now fails or gets worse, and the safeguards you checked. Aim for at most 600 characters.
 - `suggestedFix`: the smallest change that removes the cause, in one sentence of at most 200 characters or as a code snippet of at most five lines. Use null when you do not have a sound one.
 - `confidence`: from 0 to 1. Explain any uncertainty about impact. Even a low-confidence candidate needs evidence linking the problem to this change.
-- `introducedByMergeRequest`: true when this merge request introduced or worsened the problem. Omit the candidate if this would be false.
+- `introducedByMergeRequest`: true when this merge request introduced or worsened the problem. Omit the candidate if this would be false. The orchestrator discards such candidates, so they only take the place of findings that count.
 
 The merge request comment shows only `title`, `actualBehavior` and `suggestedFix`. The verifier uses the other fields, so put explanations there.
 
@@ -69,9 +69,10 @@ Return at most {{maxCandidates}} candidates, the most severe first. Set `moreFin
 
 ## Account for every eligible file
 
-- `inspectedFiles` lists each eligible file whose change you actually read. Use the exact path from `eligible-files`.
-- `skippedFiles` lists each eligible file you did not inspect, with a kind and a short factual reason.
-- Every eligible file must appear in exactly one of the two lists. A file in both lists counts as not inspected. The orchestrator compares them with its own list. Do not claim a file that you did not read.
+- `skippedFiles` lists each eligible file you did not inspect, with a kind and a short factual reason. Use the exact path from `eligible-files`.
+- `allOtherFilesInspected` is true when you actually read the change of every eligible file that `skippedFiles` does not list. Then leave `inspectedFiles` empty, because repeating the paths only costs time.
+- Otherwise set `allOtherFilesInspected` to false and list each eligible file whose change you actually read in `inspectedFiles`, with the exact path.
+- The orchestrator compares your answer with its own list. A file in both lists counts as not inspected. Do not claim a file that you did not read.
 - `completionState` is `Complete` only when you finished the whole assessment at the requested depth. Otherwise use `Incomplete` and explain why in `limitations`. Unreported findings do not make it incomplete, because `moreFindingsRemain` covers them.
 - `limitations` lists what you could not check. Leave it empty when there is nothing to say.
 
