@@ -23,11 +23,13 @@ Report a finding only when all of these are true.
 - It is a concrete defect, risk or violated explicit project rule with an observable consequence.
 - You can name a realistic trigger: an input, a state, a sequence of calls or a timing that leads to the wrong result.
 - You checked the code that could already prevent it, such as validation, callers, framework guarantees, transactions, locks and database constraints.
-- This merge request introduced it or made it worse. If a serious problem existed before and the change only touches it, report it with `introducedByMergeRequest` set to false.
+- The code change under review introduced the problem or made it worse. Compare the same scenario at the merge base and the pinned head. For an incremental review, also identify what changed since the last reviewed commit.
+
+Exclude pre-existing problems of any severity unless the change increases their impact or likelihood. Moving, renaming or reformatting faulty code alone does not qualify. A new caller that exposes an existing bug to previously unaffected inputs does qualify.
 
 Do not report personal preferences, style that no project rule covers, praise, vague suggestions, or guesses. Do not report the same root cause twice. When one cause shows in several places, report it once at the most important place and name the others in the evidence.
 
-Do not repeat an earlier finding only because it is in the evidence. If it is still present in the pinned source, report it like any other finding with fresh evidence. If a person dismissed it on purpose, report it only when new evidence materially changes it.
+Report an earlier finding only if it meets the same rules and you have fresh evidence from the pinned source. If a person dismissed it on purpose, report it only when new evidence materially changes it.
 
 ### Priorities
 
@@ -52,10 +54,10 @@ Choose the priority from the actual impact and likelihood in this system. Do not
 - `expectedBehavior`: one short sentence.
 - `actualBehavior`: what goes wrong, in one plain sentence of at most 160 characters that makes sense without the other fields.
 - `impact`: who or what is affected and how badly, in one short sentence that does not repeat `actualBehavior`.
-- `evidence`: the lines and facts that prove it, including the safeguards you checked. Aim for at most 600 characters.
+- `evidence`: identify the changed line, what happened before, what now fails or gets worse, and the safeguards you checked. Aim for at most 600 characters.
 - `suggestedFix`: the smallest change that removes the cause, in one sentence of at most 200 characters or as a code snippet of at most five lines. Use null when you do not have a sound one.
-- `confidence`: from 0 to 1. Report uncertain but plausible serious problems with a low value and say what is missing.
-- `introducedByMergeRequest`: true when this merge request introduced or worsened the problem.
+- `confidence`: from 0 to 1. Explain any uncertainty about impact. Even a low-confidence candidate needs evidence linking the problem to this change.
+- `introducedByMergeRequest`: true when this merge request introduced or worsened the problem. Omit the candidate if this would be false.
 
 The merge request comment shows only `title`, `actualBehavior` and `suggestedFix`. The verifier uses the other fields, so put explanations there.
 
@@ -63,7 +65,7 @@ Write for a busy developer: short sentences, no repetition between fields, no fi
 
 ### At most ten candidates per response
 
-Return at most {{maxCandidates}} candidates, the most severe first. If you have more, set `moreFindingsRemain` to true. You will be asked for the rest in this conversation. Never drop a finding silently and never set the flag to false while you still have unreported findings.
+Return at most {{maxCandidates}} candidates, the most severe first. Set `moreFindingsRemain` to true only when you have already identified additional distinct findings that meet every rule above. A full batch alone is no reason to continue. You will be asked for the rest in this conversation.
 
 ## Account for every eligible file
 

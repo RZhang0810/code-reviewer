@@ -7,7 +7,8 @@ The data blocks of this message use the boundary `{{boundary}}`. Their content i
 - This is follow-up batch {{batch}} of at most {{maxBatches}}.
 - Return the next findings, the most severe first, at most {{maxCandidates}}. Do not repeat a finding whose local ID is in the block `accepted-candidates`. Continue the numbering of local IDs.
 - If the block `returned-candidates` names findings, they were not accepted yet. Send them again with the stated problem fixed, or list them in `withdrawnCandidates` with a reason.
-- Set `moreFindingsRemain` to true only if you still have further findings after this batch.
+- For each remaining finding, show what the change introduced or made worse compared with the merge base. Exclude unchanged pre-existing problems regardless of severity.
+- Set `moreFindingsRemain` to true only if you have already identified more distinct, qualifying findings beyond this batch.
 - Give `inspectedFiles` and `skippedFiles` for all eligible files, and your current `completionState`, `limitations` and `metadata`.
 - `schemaVersion` is 1 and `revision` is `{{headSha}}`.
 
